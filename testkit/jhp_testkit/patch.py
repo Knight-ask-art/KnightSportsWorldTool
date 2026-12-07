@@ -35,15 +35,13 @@ def apply_patch(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
         node = out
         for part in parts[:-1]:
-            current = node.get(part)
-            if current is None:
-                current = {}
-                node[part] = current
-            elif not isinstance(current, dict):
+            if part not in node:
+                node[part] = {}
+            elif not isinstance(node[part], dict):
                 raise PatchError(
                     f"patch path {path!r} crosses non-dict key {part!r}"
                 )
-            node = current
+            node = node[part]
         node[parts[-1]] = copy.deepcopy(value)
 
     return out

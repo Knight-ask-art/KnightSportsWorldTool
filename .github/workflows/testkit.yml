@@ -20,13 +20,14 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -42,9 +43,10 @@ jobs:
 
   wheel:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Build wheel
@@ -57,16 +59,26 @@ jobs:
           /tmp/jhp-testkit-wheel/bin/pip install dist/*.whl
       - name: Smoke test packaged data
         run: |
-          /tmp/jhp-testkit-wheel/bin/jhp-testkit doctor | grep -q "experiments 2"
+          /tmp/jhp-testkit-wheel/bin/jhp-testkit doctor | grep -q "submission_enabled false"
+          /tmp/jhp-testkit-wheel/bin/jhp-testkit experiments | grep -q "exp-selruntime"
+          python - <<'PY'
+          import json
+          path = "testkit/jhp_testkit/data/experiments.json"
+          catalog = json.load(open(path, encoding="utf-8"))
+          catalog["experiments"][0]["status"] = "active"
+          json.dump(catalog, open("/tmp/wheel-catalog.json", "w", encoding="utf-8"))
+          PY
           /tmp/jhp-testkit-wheel/bin/jhp-testkit plan \
+            --catalog /tmp/wheel-catalog.json \
             --experiment exp-selruntime \
             --anonymous-id wheel-test \
             --out /tmp/wheel-plan.json
           test -s /tmp/wheel-plan.json
           /tmp/jhp-testkit-wheel/bin/jhp-testkit report \
+            --catalog /tmp/wheel-catalog.json \
             --plan /tmp/wheel-plan.json \
+            --anonymous-id wheel-test \
             --out /tmp/wheel-report.json \
-            --control-outcome error --control-error 24 --control-http 200 \
-            --test-outcome success \
+            --outcome error --error-code 24 --http-status 200 \
             --i-own-account --no-pii
           test -s /tmp/wheel-report.json

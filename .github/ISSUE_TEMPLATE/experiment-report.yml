@@ -1,5 +1,5 @@
 name: 实验回执
-description: 提交测试 SDK 的脱敏实验报告（report.json）
+description: 提交测试 SDK 的脱敏单臂实验报告（report.json）
 title: "[report] "
 labels: ["experiment-report", "triage"]
 body:
@@ -22,7 +22,7 @@ body:
     id: sdk
     attributes:
       label: SDK 版本
-      placeholder: "0.3.0-test.1"
+      placeholder: "0.3.0.dev1 / 0.3.0-test.1"
     validations:
       required: true
 
@@ -30,10 +30,10 @@ body:
     id: assignment
     attributes:
       label: 分组
+      description: 只填 plan 里被分配的那一个臂；manual 计划不进入随机汇总。
       options:
         - control
         - test
-        - manual
     validations:
       required: true
 
@@ -48,16 +48,24 @@ body:
           "schema": "jhp.testkit.report/1",
           "experiment_id": "exp-selruntime",
           "variant_id": "exp-selruntime.test",
+          "experiment_hash": "sha256:0123456789abcdef",
           "assignment": "test",
           "tester": {
             "anonymous_id": "sha256:0123456789abcdef",
             "platform": "android",
             "school_tier": "A"
           },
-          "control": {"outcome": "error", "error_code": 24, "http_status": 200},
-          "test": {"outcome": "success", "error_code": 0, "http_status": 200,
-                   "rrid_hash": "sha256:abcdef0123456789"},
-          "consent": {"own_account": true, "no_pii": true, "share_aggregate": false},
+          "result": {
+            "outcome": "error",
+            "error_code": 24,
+            "http_status": 200,
+            "rrid_hash": "sha256:abcdef0123456789"
+          },
+          "consent": {
+            "own_account": true,
+            "no_pii": true,
+            "share_aggregate": true
+          },
           "created_at": "2026-12-07T00:00:00Z"
         }
     validations:
@@ -72,7 +80,7 @@ body:
           required: true
         - label: 报告已脱敏，不含 token/账号/坐标/学校/设备指纹
           required: true
-        - label: 我同意维护者把结果用于聚合分析
+        - label: 我同意维护者在 `share_aggregate=true` 时把结果用于聚合分析
           required: true
         - label: 我理解测试版可能失败或被标记，不保证成绩有效
           required: true

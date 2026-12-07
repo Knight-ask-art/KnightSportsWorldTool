@@ -20,3 +20,11 @@ def test_patch_rejects_empty_segment():
         apply_patch({}, {"body..x": 1})
     with pytest.raises(PatchError):
         apply_patch({}, {"": 1})
+
+
+def test_null_intermediate_is_not_silently_replaced():
+    with pytest.raises(PatchError):
+        apply_patch({"body": None}, {"body.x": 1})
+    with pytest.raises(PatchError):
+        apply_patch({"body": {"x": None}}, {"body.x.y": 1})
+

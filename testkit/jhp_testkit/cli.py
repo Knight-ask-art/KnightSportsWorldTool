@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -15,27 +16,40 @@ from .adapter import AdapterError, load_adapter
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CatalogError, ExperimentCatalog
 from .patch import PatchError
-from .redact import PiiError, hash_value, message_class
+from .redact import EMAIL_RE, PHONE_RE, PiiError, hash_value, message_class
 from .report import ReportError, validate_against_schema, write_report
 
-DEFAULT_CATALOG = "experiments.json"
 PLAN_SCHEMA = "jhp.testkit.plan/1"
 REPORT_SCHEMA = "jhp.testkit.report/1"
+PLAN_KEYS = {
+    "schema",
+    "experiment_id",
+    "variant_id",
+    "experiment_hash",
+    "assignment",
+    "deterministic_assignment",
+    "manual_assignment",
+    "anonymous_id_hash",
+    "seed",
+    "route_hash",
+    "control_patch",
+    "test_patch",
+    "constraints",
+    "created_at",
+}
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _resolve_catalog(value: str) -> Path:
-    path = Path(value)
-    if path.exists():
-        return path
-    if value == DEFAULT_CATALOG:
+def _resolve_catalog(value: str | None) -> Path:
+    if value is None:
         packaged = files("jhp_testkit.data").joinpath("experiments.json")
-        if packaged.is_file():
-            return Path(str(packaged))
-    return path
+        if not packaged.is_file():
+            raise CatalogError("packaged experiments.json is missing")
+        return Path(str(packaged))
+    return Path(value)
 
 
 def _load_catalog(args: argparse.Namespace) -> ExperimentCatalog:
@@ -55,6 +69,76 @@ def _load_plan(path: str | Path) -> dict[str, Any]:
     if errors:
         raise ValueError("plan schema: " + "; ".join(errors))
     return raw
+
+
+def _validate_anonymous_id(value: str) -> None:
+    if not value or len(value) < 4:
+        raise ValueError("anonymous id must be at least 4 characters")
+    normalized = re.sub(r"[\s\-()+.]", "", value)
+    if normalized.startswith("86") and len(normalized) == 13:
+        normalized = normalized[2:]
+    if (
+        PHONE_RE.search(normalized)
+        or normalized.isdigit()
+        or EMAIL_RE.search(value)
+    ):
+        raise ValueError(
+            "anonymous id must be a random tester id, not a phone/email/all-digit id"
+        )
+
+
+def _validate_plan(
+    plan: dict[str, Any],
+    catalog: ExperimentCatalog,
+    *,
+    require_active: bool,
+) -> tuple[Any, str]:
+    experiment = catalog.get(plan.get("experiment_id", ""))
+    if experiment.status == "retired":
+        raise CatalogError(f"experiment {experiment.id} is retired")
+    if require_active and experiment.status != "active":
+        raise CatalogError(f"experiment {experiment.id} is not active")
+
+    deterministic = plan.get("deterministic_assignment")
+    manual = plan.get("manual_assignment")
+    assignment = plan.get("assignment")
+    if deterministic not in {"control", "test"}:
+        raise CatalogError("deterministic_assignment must be control or test")
+    if manual not in {None, "control", "test"}:
+        raise CatalogError("manual_assignment must be control, test or null")
+
+    if manual is not None:
+        if assignment != "manual":
+            raise CatalogError("manual plan must use assignment=manual")
+        arm = manual
+    else:
+        if assignment != deterministic:
+            raise CatalogError("assignment must match deterministic_assignment")
+        arm = deterministic
+
+    if plan.get("variant_id") != f"{experiment.id}.{arm}":
+        raise CatalogError("variant_id must be <experiment_id>.<arm>")
+    if plan.get("experiment_hash") != experiment.definition_hash():
+        raise CatalogError("experiment_hash does not match the catalog")
+    if plan.get("control_patch") != experiment.control:
+        raise CatalogError("control_patch does not match the catalog")
+    if plan.get("test_patch") != experiment.test:
+        raise CatalogError("test_patch does not match the catalog")
+
+    expected_constraints = {
+        "max_submits": experiment.max_submits,
+        "cooldown_s": experiment.cooldown_s,
+        "daily_cap": experiment.daily_cap,
+        "requires_official_control": experiment.requires_official_control,
+    }
+    if plan.get("constraints") != expected_constraints:
+        raise CatalogError("plan constraints do not match the catalog")
+
+    return experiment, arm
+
+
+def _normalize_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    return {key: plan[key] for key in PLAN_KEYS if key in plan}
 
 
 def _write_json(path: str | Path, value: dict[str, Any]) -> None:
@@ -91,6 +175,7 @@ def cmd_experiments(args: argparse.Namespace) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
+    _validate_anonymous_id(args.anonymous_id)
     catalog = _load_catalog(args)
     experiment = catalog.get(args.experiment)
     if experiment.status == "retired":
@@ -104,6 +189,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "schema": PLAN_SCHEMA,
         "experiment_id": experiment.id,
         "variant_id": f"{experiment.id}.{arm}",
+        "experiment_hash": experiment.definition_hash(),
         "assignment": assignment,
         "deterministic_assignment": deterministic,
         "manual_assignment": manual,
@@ -129,52 +215,55 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    catalog = _load_catalog(args)
     plan = _load_plan(args.plan)
+    _validate_plan(plan, catalog, require_active=False)
     adapter = load_adapter(args.adapter)
-    result = adapter.dry_run(plan)
+    result = adapter.dry_run(_normalize_plan(plan))
     _print_json(result)
     return 0
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
-    plan = _load_plan(args.plan)
     catalog = _load_catalog(args)
-    experiment = catalog.get(plan.get("experiment_id", ""))
     if not catalog.submission_enabled:
         raise AdapterError("submission is disabled in the catalog")
-    if experiment.status != "active":
-        raise AdapterError(f"experiment {experiment.id} is not active")
-    if (
-        plan.get("assignment") == "manual"
-        or plan.get("manual_assignment") is not None
-        or plan.get("assignment") != plan.get("deterministic_assignment")
-    ):
+    plan = _load_plan(args.plan)
+    _validate_plan(plan, catalog, require_active=True)
+    if plan.get("assignment") == "manual" or plan.get("manual_assignment") is not None:
         raise AdapterError("manual assignment is analysis-only; re-plan with random assignment")
-    if plan.get("control_patch") != experiment.control or plan.get("test_patch") != experiment.test:
-        raise AdapterError("plan patches do not match the experiment catalog")
     if not args.confirm:
         raise AdapterError("submit requires --confirm")
     adapter = load_adapter(args.adapter)
-    result = adapter.submit(plan, confirm=True)
+    result = adapter.submit(_normalize_plan(plan), confirm=True)
     _print_json(result)
     return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    catalog = _load_catalog(args)
     plan = _load_plan(args.plan)
+    _validate_plan(plan, catalog, require_active=True)
+    if plan.get("assignment") == "manual" or plan.get("manual_assignment") is not None:
+        raise ValueError("manual assignment is analysis-only; use a random plan for reports")
     if not args.i_own_account or not args.no_pii:
         raise ValueError("report requires --i-own-account and --no-pii")
 
-    control = _without_none({
-        "outcome": args.control_outcome,
-        "error_code": args.control_error,
-        "http_status": args.control_http,
-    })
-    test = _without_none({
-        "outcome": args.test_outcome,
-        "error_code": args.test_error,
-        "http_status": args.test_http,
-        "rrid_hash": hash_value(args.test_rrid) if args.test_rrid else None,
+    _validate_anonymous_id(args.anonymous_id)
+    expected_hash = anonymous_hash(args.anonymous_id)
+    if plan.get("anonymous_id_hash") != expected_hash:
+        raise ValueError("anonymous_id does not match the plan")
+    expected_deterministic = assignment_for(args.anonymous_id, plan["experiment_id"])
+    if plan.get("deterministic_assignment") != expected_deterministic:
+        raise ValueError("deterministic_assignment does not match the anonymous id")
+    if plan.get("assignment") != expected_deterministic:
+        raise ValueError("assignment does not match the anonymous id")
+
+    result = _without_none({
+        "outcome": args.outcome,
+        "error_code": args.error_code,
+        "http_status": args.http_status,
+        "rrid_hash": hash_value(args.rrid) if args.rrid else None,
         "duration_ms": args.duration_ms,
         "distance_bucket": args.distance_bucket,
         "steps_bucket": args.steps_bucket,
@@ -184,16 +273,16 @@ def cmd_report(args: argparse.Namespace) -> int:
     })
     report = {
         "schema": REPORT_SCHEMA,
-        "experiment_id": plan.get("experiment_id"),
-        "variant_id": plan.get("variant_id"),
-        "assignment": plan.get("assignment"),
+        "experiment_id": plan["experiment_id"],
+        "variant_id": plan["variant_id"],
+        "experiment_hash": plan["experiment_hash"],
+        "assignment": plan["assignment"],
         "tester": {
-            "anonymous_id": plan.get("anonymous_id_hash"),
+            "anonymous_id": expected_hash,
             "platform": args.platform,
             "school_tier": args.school_tier,
         },
-        "control": control,
-        "test": test,
+        "result": result,
         "consent": {
             "own_account": True,
             "no_pii": True,
@@ -201,7 +290,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         },
         "created_at": _now(),
     }
-    safe = write_report(args.out, report)
+    safe = write_report(args.out, report, catalog=catalog)
     print(f"wrote {args.out}")
     print(json.dumps(safe, ensure_ascii=False, indent=2))
     return 0
@@ -211,8 +300,8 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--catalog",
-        default=DEFAULT_CATALOG,
-        help=f"experiment catalog (default: {DEFAULT_CATALOG})",
+        default=None,
+        help="experiment catalog (default: packaged jhp_testkit/data/experiments.json)",
     )
 
     parser = argparse.ArgumentParser(
@@ -234,7 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     plan = sub.add_parser("plan", parents=[common], help="create a single-variable plan")
     plan.add_argument("--experiment", required=True)
-    plan.add_argument("--anonymous-id", required=True, help="local-only tester id")
+    plan.add_argument("--anonymous-id", required=True, help="local-only random tester id")
     plan.add_argument("--assignment", choices=["control", "test"], default=None)
     plan.add_argument("--seed", type=int, default=0)
     plan.add_argument("--route-hash", default=None)
@@ -252,16 +341,14 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--adapter", default="null")
     submit.set_defaults(func=cmd_submit)
 
-    report = sub.add_parser("report", parents=[common], help="write a redacted report")
+    report = sub.add_parser("report", parents=[common], help="write a single-arm report")
     report.add_argument("--plan", required=True)
     report.add_argument("--out", required=True)
-    report.add_argument("--control-outcome", choices=["success", "error", "unknown"], required=True)
-    report.add_argument("--test-outcome", choices=["success", "error", "unknown"], required=True)
-    report.add_argument("--control-error", type=int, default=None)
-    report.add_argument("--test-error", type=int, default=None)
-    report.add_argument("--control-http", type=int, default=None)
-    report.add_argument("--test-http", type=int, default=None)
-    report.add_argument("--test-rrid", default=None)
+    report.add_argument("--anonymous-id", required=True, help="the same local tester id used to plan")
+    report.add_argument("--outcome", choices=["success", "error", "unknown"], required=True)
+    report.add_argument("--error-code", type=int, default=None)
+    report.add_argument("--http-status", type=int, default=None)
+    report.add_argument("--rrid", default=None)
     report.add_argument("--duration-ms", type=int, default=None)
     report.add_argument("--distance-bucket", default=None)
     report.add_argument("--steps-bucket", default=None)

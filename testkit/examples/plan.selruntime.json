@@ -1,8 +1,11 @@
 {
   "schema": "jhp.testkit.plan/1",
   "experiment_id": "exp-selruntime",
-  "variant_id": "exp-selruntime.test",
-  "assignment": "test",
+  "variant_id": "exp-selruntime.control",
+  "experiment_hash": "sha256:200898edcb74b001",
+  "assignment": "control",
+  "deterministic_assignment": "control",
+  "manual_assignment": null,
   "anonymous_id_hash": "sha256:0123456789abcdef",
   "seed": 20261207,
   "route_hash": "sha256:example",

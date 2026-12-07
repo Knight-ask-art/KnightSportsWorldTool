@@ -62,31 +62,40 @@ python -m jhp_testkit run --plan plan.json
 
 `run` 只调用 `NullAdapter.dry_run()`，打印计划，不发请求。
 
-提交命令存在，但默认会拒绝：
+提交命令存在，但默认会拒绝（默认 catalog 是 `draft` + `submission_enabled=false`）：
 
 ```powershell
 python -m jhp_testkit submit --plan plan.json --confirm
-# error: no client adapter is configured; this testkit build is dry-run only
+# error: submission is disabled in the catalog
 ```
 
-生成脱敏报告：
+生成单臂脱敏报告：
 
 ```powershell
 python -m jhp_testkit report `
   --plan plan.json `
+  --anonymous-id local-tester-1 `
   --out report.json `
-  --control-outcome error --control-error 24 --control-http 200 `
-  --test-outcome success --test-http 200 --test-rrid <rrid> `
+  --outcome error --error-code 24 --http-status 200 `
+  --rrid YOUR_RRID `
   --i-own-account --no-pii
 ```
 
-`report` 会把 `rrid` 变成 `rrid_hash`，丢掉未知字段，并在写盘前做 PII 检查。
+`report` 只记录 plan 里被分配的那一个臂；`rrid` 会变成 `rrid_hash`，
+未知字段会被丢掉，写盘前做 PII 检查。要贴到公开 issue 时，再加
+`--share-aggregate`，表示同意维护者做聚合分析。
+
+`report` 只接受 `active` 实验；默认 catalog 的两个实验都是 `draft`。要演练
+`report`，先用自己的 `--catalog` 把目标实验改成 `active`。
+
+`--anonymous-id` 必须和生成 plan 时用的完全一致；`report` 会重新计算哈希和分组，
+不一致就拒绝，不信任 plan 里的字符串。
 
 ---
 
 ## 实验目录
 
-`jhp_testkit/data/experiments.json` 是唯一的实验来源：
+`jhp_testkit/data/experiments.json` 是默认实验来源；`--catalog` 可以显式覆盖：
 
 ```json
 {
@@ -121,13 +130,17 @@ python -m jhp_testkit report `
 
 `assignment_for(anonymous_id, experiment_id)` 用 SHA-256 前 8 字节取模：
 
-```text
-sha256("<anonymous_id>:<experiment_id>")[:8] % 2
+```python
+digest = sha256(f"{anonymous_id}:{experiment_id}".encode()).digest()
+int.from_bytes(digest[:8], "big") % 2
 ```
 
-同一 tester + 同一实验的结果稳定；不同实验会重新分配。CLI `--assignment` 可以
-手动覆盖：plan 会记 `assignment: "manual"`，并保留 `deterministic_assignment` 和
-`manual_assignment`；`submit` 会拒绝 manual，避免把人工分组当随机结果提交。
+同一 tester + 同一实验的结果稳定；不同实验会重新分配。`--anonymous-id` 必须是
+随机 tester id；手机号、邮箱、纯数字会被拒绝。
+
+CLI `--assignment` 可以手动覆盖：plan 会记 `assignment: "manual"`，并保留
+`deterministic_assignment` 和 `manual_assignment`；`submit` 和 `report` 都会拒绝
+manual，避免把人工分组当随机结果提交/汇总。
 
 ---
 
@@ -135,9 +148,9 @@ sha256("<anonymous_id>:<experiment_id>")[:8] % 2
 
 只允许：
 
-- `experiment_id`、`variant_id`、`assignment`
-- `tester.anonymous_id`（SHA-256 短哈希）、`platform`、`school_tier`
-- `control` / `test`：`outcome`、`error_code`、`http_status`、`rrid_hash`、
+- `experiment_id`、`variant_id`、`experiment_hash`、`assignment`
+- `tester.anonymous_id`（64-bit 伪匿名哈希，不是匿名保证）、`platform`、`school_tier`
+- `result`：`outcome`、`error_code`、`http_status`、`rrid_hash`、
   `duration_ms`、`distance_bucket`、`steps_bucket`、`is_cheat`、`policy`、
   `message_class`
 - `consent`：`own_account`、`no_pii`、`share_aggregate`
@@ -151,7 +164,9 @@ sha256("<anonymous_id>:<experiment_id>")[:8] % 2
 - HAR、原始请求/响应、截图
 - 原始服务端 message（只保留 `message_class`）
 
-`redact.py` 会丢掉未知字段；`assert_no_pii()` 会拦截手机号、邮箱和长 hex 串。
+`redact.py` 会丢掉未知字段；`assert_no_pii()` 会拦截手机号、邮箱、长 hex 串和
+畸形哈希。`report` 会从 catalog 重新校验 `experiment_id`/`variant_id`/
+`assignment`，不信任 plan 里的自由字符串。
 
 ---
 
@@ -171,7 +186,11 @@ class MyAdapter:
         ...
 ```
 
-核心只带 `NullAdapter`。如果你要接自己的客户端：
+核心只带 `NullAdapter`；CLI 目前也只加载 `null`，`--adapter my-client` 会报错。
+要接真实客户端，把 testkit 当库用：自己实例化 adapter、调用 `dry_run()`/
+`submit()`，不要把 adapter 注册进这个公开 CLI。
+
+接客户端时：
 
 1. 不要在本仓库里放 token、账号、坐标。
 2. `submit()` 必须检查 `confirm`、冷却、每日上限、实验状态。
