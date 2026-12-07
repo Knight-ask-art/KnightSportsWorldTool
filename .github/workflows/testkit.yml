@@ -1,0 +1,72 @@
+name: testkit
+
+on:
+  push:
+    paths:
+      - "testkit/**"
+      - ".github/workflows/testkit.yml"
+  pull_request:
+    paths:
+      - "testkit/**"
+      - ".github/workflows/testkit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: testkit/pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "testkit[dev]" ruff==0.17.6
+      - name: Ruff
+        run: ruff check testkit
+      - name: Pytest
+        run: python -m pytest testkit/tests -q
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build wheel
+        run: |
+          python -m pip install --upgrade pip
+          pip wheel --no-deps -w dist ./testkit
+      - name: Install wheel in a clean venv
+        run: |
+          python -m venv /tmp/jhp-testkit-wheel
+          /tmp/jhp-testkit-wheel/bin/pip install dist/*.whl
+      - name: Smoke test packaged data
+        run: |
+          /tmp/jhp-testkit-wheel/bin/jhp-testkit doctor | grep -q "experiments 2"
+          /tmp/jhp-testkit-wheel/bin/jhp-testkit plan \
+            --experiment exp-selruntime \
+            --anonymous-id wheel-test \
+            --out /tmp/wheel-plan.json
+          test -s /tmp/wheel-plan.json
+          /tmp/jhp-testkit-wheel/bin/jhp-testkit report \
+            --plan /tmp/wheel-plan.json \
+            --out /tmp/wheel-report.json \
+            --control-outcome error --control-error 24 --control-http 200 \
+            --test-outcome success \
+            --i-own-account --no-pii
+          test -s /tmp/wheel-report.json

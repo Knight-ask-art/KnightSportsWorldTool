@@ -1,0 +1,22 @@
+{
+  "schema": "jhp.testkit.plan/1",
+  "experiment_id": "exp-selruntime",
+  "variant_id": "exp-selruntime.test",
+  "assignment": "test",
+  "anonymous_id_hash": "sha256:0123456789abcdef",
+  "seed": 20261207,
+  "route_hash": "sha256:example",
+  "control_patch": {
+    "body.selRunTime": "actual_duration"
+  },
+  "test_patch": {
+    "body.selRunTime": "policy_min"
+  },
+  "constraints": {
+    "max_submits": 2,
+    "cooldown_s": 600,
+    "daily_cap": 3,
+    "requires_official_control": false
+  },
+  "created_at": "2026-12-07T00:00:00Z"
+}

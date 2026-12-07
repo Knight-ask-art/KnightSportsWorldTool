@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/jhp-testkit/report.schema.json",
+  "title": "jhp-testkit redacted report",
+  "type": "object",
+  "required": [
+    "schema",
+    "experiment_id",
+    "variant_id",
+    "assignment",
+    "tester",
+    "control",
+    "test",
+    "consent",
+    "created_at"
+  ],
+  "properties": {
+    "schema": {"const": "jhp.testkit.report/1"},
+    "experiment_id": {"type": "string", "minLength": 1},
+    "variant_id": {"type": "string", "minLength": 1},
+    "assignment": {"enum": ["control", "test", "manual"]},
+    "tester": {
+      "type": "object",
+      "required": ["anonymous_id", "platform", "school_tier"],
+      "properties": {
+        "anonymous_id": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
+        "platform": {"enum": ["android", "ios", "other"]},
+        "school_tier": {"enum": ["A", "B", "C", "unknown"]}
+      },
+      "additionalProperties": false
+    },
+    "control": {"$ref": "#/$defs/result"},
+    "test": {"$ref": "#/$defs/result"},
+    "consent": {
+      "type": "object",
+      "required": ["own_account", "no_pii", "share_aggregate"],
+      "properties": {
+        "own_account": {"const": true},
+        "no_pii": {"const": true},
+        "share_aggregate": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "created_at": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "result": {
+      "type": "object",
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["success", "error", "unknown"]},
+        "error_code": {"type": "integer", "minimum": 0, "maximum": 999999},
+        "http_status": {"type": "integer", "minimum": 100, "maximum": 599},
+        "rrid_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
+        "duration_ms": {"type": "integer", "minimum": 0},
+        "distance_bucket": {"type": "string", "pattern": "^[0-9]+(-[0-9]+|\\+)?$"},
+        "steps_bucket": {"type": "string", "pattern": "^[0-9]+(-[0-9]+|\\+)?$"},
+        "is_cheat": {"type": "integer", "enum": [0, 1]},
+        "policy": {"type": "integer", "enum": [0, 1]},
+        "message_class": {
+          "enum": ["app_parameter_24", "timeout", "network", "auth", "obs", "other"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

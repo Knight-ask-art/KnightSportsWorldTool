@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/jhp-testkit/plan.schema.json",
+  "title": "jhp-testkit experiment plan",
+  "type": "object",
+  "required": [
+    "schema",
+    "experiment_id",
+    "variant_id",
+    "assignment",
+    "anonymous_id_hash",
+    "control_patch",
+    "test_patch",
+    "constraints",
+    "created_at"
+  ],
+  "properties": {
+    "schema": {"const": "jhp.testkit.plan/1"},
+    "experiment_id": {"type": "string", "minLength": 1},
+    "variant_id": {"type": "string", "minLength": 1},
+    "assignment": {"enum": ["control", "test", "manual"]},
+    "deterministic_assignment": {"enum": ["control", "test"]},
+    "manual_assignment": {"type": ["string", "null"], "enum": ["control", "test", null]},
+    "anonymous_id_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
+    "seed": {"type": "integer"},
+    "route_hash": {"type": ["string", "null"]},
+    "control_patch": {"type": "object"},
+    "test_patch": {"type": "object", "minProperties": 1},
+    "constraints": {
+      "type": "object",
+      "required": ["max_submits", "cooldown_s", "daily_cap"],
+      "properties": {
+        "max_submits": {"type": "integer", "minimum": 1, "maximum": 10},
+        "cooldown_s": {"type": "integer", "minimum": 0, "maximum": 86400},
+        "daily_cap": {"type": "integer", "minimum": 1, "maximum": 10},
+        "requires_official_control": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "created_at": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": true
+}

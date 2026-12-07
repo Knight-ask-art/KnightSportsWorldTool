@@ -7,8 +7,8 @@
 * @Knight-ask-art
 
 # 敏感路径
-/testkit/transport/ @Knight-ask-art
-/testkit/redact.py @Knight-ask-art
-/testkit/report.py @Knight-ask-art
+/testkit/jhp_testkit/redact.py @Knight-ask-art
+/testkit/jhp_testkit/report.py @Knight-ask-art
+/testkit/jhp_testkit/adapter.py @Knight-ask-art
+/testkit/jhp_testkit/experiment.py @Knight-ask-art
 /.github/workflows/ @Knight-ask-art
-/scripts/release/ @Knight-ask-art

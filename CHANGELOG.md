@@ -9,6 +9,7 @@
 - Apache-2.0 `LICENSE` 与 `NOTICE`。
 - 贡献指南、行为准则、安全策略、治理、支持与联系文档。
 - GitHub issue/PR 模板与 CODEOWNERS。
+- `testkit/` 自包含实验核心：experiments、plan、assignment、patch、redact、report、null adapter、CLI、schema、测试。
 
 ### Notes
 

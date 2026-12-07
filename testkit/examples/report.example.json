@@ -1,0 +1,28 @@
+{
+  "schema": "jhp.testkit.report/1",
+  "experiment_id": "exp-selruntime",
+  "variant_id": "exp-selruntime.test",
+  "assignment": "test",
+  "tester": {
+    "anonymous_id": "sha256:0123456789abcdef",
+    "platform": "android",
+    "school_tier": "A"
+  },
+  "control": {
+    "outcome": "error",
+    "error_code": 24,
+    "http_status": 200
+  },
+  "test": {
+    "outcome": "success",
+    "error_code": 0,
+    "http_status": 200,
+    "rrid_hash": "sha256:abcdef0123456789"
+  },
+  "consent": {
+    "own_account": true,
+    "no_pii": true,
+    "share_aggregate": true
+  },
+  "created_at": "2026-12-07T00:00:00Z"
+}

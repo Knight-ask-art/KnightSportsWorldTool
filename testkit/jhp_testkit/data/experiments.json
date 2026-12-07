@@ -1,0 +1,41 @@
+{
+  "schema": "jhp.testkit.experiments/1",
+  "updated_at": "2026-12-07T00:00:00Z",
+  "submission_enabled": false,
+  "experiments": [
+    {
+      "id": "exp-selruntime",
+      "title": "selRunTime: actual duration vs school minimum",
+      "status": "draft",
+      "risk": "low",
+      "control": {
+        "body.selRunTime": "actual_duration"
+      },
+      "test": {
+        "body.selRunTime": "policy_min"
+      },
+      "max_submits": 2,
+      "cooldown_s": 600,
+      "daily_cap": 3,
+      "requires_official_control": false,
+      "min_sdk": "0.3.0.dev1"
+    },
+    {
+      "id": "exp-policy",
+      "title": "policy: server value vs record value",
+      "status": "draft",
+      "risk": "low",
+      "control": {
+        "body.policy": "server"
+      },
+      "test": {
+        "body.policy": "record"
+      },
+      "max_submits": 2,
+      "cooldown_s": 600,
+      "daily_cap": 3,
+      "requires_official_control": false,
+      "min_sdk": "0.3.0.dev1"
+    }
+  ]
+}
