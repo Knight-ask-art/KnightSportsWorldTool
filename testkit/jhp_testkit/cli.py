@@ -11,10 +11,13 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from packaging.version import InvalidVersion, Version
+
 from . import CHANNEL, __version__
 from .adapter import AdapterError, load_adapter
 from .assignment import anonymous_hash, assignment_for
-from .experiment import CatalogError, ExperimentCatalog
+from .experiment import CatalogError, Experiment, ExperimentCatalog
+from .ledger import DEFAULT_LEDGER, Ledger, LedgerError
 from .patch import PatchError
 from .redact import EMAIL_RE, PHONE_RE, PiiError, hash_value, message_class
 from .report import ReportError, validate_against_schema, write_report
@@ -87,6 +90,23 @@ def _validate_anonymous_id(value: str) -> None:
         )
 
 
+def _check_min_sdk(experiment: Experiment) -> None:
+    try:
+        current = Version(__version__)
+    except InvalidVersion as exc:
+        raise CatalogError(f"invalid testkit version: {__version__!r}") from exc
+    try:
+        required = Version(experiment.min_sdk)
+    except InvalidVersion as exc:
+        raise CatalogError(
+            f"experiment {experiment.id} has invalid min_sdk: {experiment.min_sdk!r}"
+        ) from exc
+    if current < required:
+        raise CatalogError(
+            f"testkit {__version__} is older than {experiment.id} min_sdk {experiment.min_sdk}"
+        )
+
+
 def _validate_plan(
     plan: dict[str, Any],
     catalog: ExperimentCatalog,
@@ -94,6 +114,7 @@ def _validate_plan(
     require_active: bool,
 ) -> tuple[Any, str]:
     experiment = catalog.get(plan.get("experiment_id", ""))
+    _check_min_sdk(experiment)
     if experiment.status == "retired":
         raise CatalogError(f"experiment {experiment.id} is retired")
     if require_active and experiment.status != "active":
@@ -178,6 +199,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     _validate_anonymous_id(args.anonymous_id)
     catalog = _load_catalog(args)
     experiment = catalog.get(args.experiment)
+    _check_min_sdk(experiment)
     if experiment.status == "retired":
         raise CatalogError(f"experiment {experiment.id} is retired")
 
@@ -229,13 +251,28 @@ def cmd_submit(args: argparse.Namespace) -> int:
     if not catalog.submission_enabled:
         raise AdapterError("submission is disabled in the catalog")
     plan = _load_plan(args.plan)
-    _validate_plan(plan, catalog, require_active=True)
+    experiment, arm = _validate_plan(plan, catalog, require_active=True)
     if plan.get("assignment") == "manual" or plan.get("manual_assignment") is not None:
         raise AdapterError("manual assignment is analysis-only; re-plan with random assignment")
     if not args.confirm:
         raise AdapterError("submit requires --confirm")
+
+    ledger = Ledger.load(args.ledger)
+    ledger.check(experiment, plan["anonymous_id_hash"])
+    ledger.ensure_writable()
+
     adapter = load_adapter(args.adapter)
     result = adapter.submit(_normalize_plan(plan), confirm=True)
+    if not isinstance(result, dict) or result.get("submitted") is not True:
+        raise AdapterError("adapter did not confirm a submission")
+    outcome = result.get("outcome", "submitted")
+    try:
+        ledger.record(experiment, plan["anonymous_id_hash"], arm, outcome=str(outcome))
+    except OSError as exc:
+        raise LedgerError(
+            "submission succeeded but the ledger could not be written; "
+            "do not retry blindly"
+        ) from exc
     _print_json(result)
     return 0
 
@@ -339,6 +376,11 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--plan", required=True)
     submit.add_argument("--confirm", action="store_true")
     submit.add_argument("--adapter", default="null")
+    submit.add_argument(
+        "--ledger",
+        default=None,
+        help=f"local submission ledger (default: {DEFAULT_LEDGER})",
+    )
     submit.set_defaults(func=cmd_submit)
 
     report = sub.add_parser("report", parents=[common], help="write a single-arm report")
@@ -373,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         AdapterError,
         CatalogError,
+        LedgerError,
         PatchError,
         PiiError,
         ReportError,

@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "Knight-ask-art"}]
-dependencies = ["jsonschema>=4.0"]
+dependencies = ["jsonschema>=4.0", "packaging>=24"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff==0.17.6"]

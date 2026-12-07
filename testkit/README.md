@@ -68,6 +68,11 @@ python -m jhp_testkit submit --plan plan.json --confirm
 # error: submission is disabled in the catalog
 ```
 
+`submit` 会先检查本地 ledger（默认 `~/.jhp-testkit/ledger.json`，可用 `--ledger`
+改路径）：`max_submits`、`cooldown_s`、`daily_cap` 都在 CLI 里执行，不再只靠 adapter。
+ledger 只记录 adapter 成功返回的提交。`requires_official_control` 是元数据，由
+adapter/operator 自己确认官方控制组。
+
 生成单臂脱敏报告（需要 active catalog；默认 catalog 是 draft）：
 
 ```powershell
@@ -121,7 +126,8 @@ python -m jhp_testkit report `
 - `active`：允许提交（仍需 adapter 和 `submission_enabled=true`）。
 - `paused` / `retired`：拒绝提交。
 
-当前两个实验都是 `draft`，`submission_enabled=false`。
+当前两个实验都是 `draft`，`submission_enabled=false`。`min_sdk` 会在 `plan`/`run`/
+`submit`/`report` 时和当前包版本比较；低于要求直接拒绝。
 
 ---
 
@@ -192,9 +198,11 @@ class MyAdapter:
 接客户端时：
 
 1. 不要在本仓库里放 token、账号、坐标。
-2. `submit()` 必须检查 `confirm`、冷却、每日上限、实验状态。
-3. 失败时返回结构化错误码，不要把原始请求写进日志。
-4. 先跑 `doctor` 和 `run`，确认 plan 形状。
+2. `submit()` 成功必须返回 `{"submitted": true, "outcome": "success|error|unknown|submitted"}`；
+   失败抛 `AdapterError` 或返回 `{"submitted": false}`；CLI 只记录 `submitted=true`。
+3. `submit()` 仍应检查 `confirm`、实验状态和外部额度；CLI 的 ledger 只是一道本地闸门。
+4. 失败时返回结构化错误码，不要把原始请求写进日志。
+5. 先跑 `doctor` 和 `run`，确认 plan 形状。
 
 ---
 
@@ -202,6 +210,7 @@ class MyAdapter:
 
 - 默认 dry-run；没有网络代码。
 - `submission_enabled=false`；`submit` 默认拒绝。
+- 本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`--ledger` 可改路径。
 - 一次只改一个变量；控制组/实验组由实验定义。
 - 报告写盘前脱敏；PII 直接报错。
 - 不收集任何可直接识别个人身份的数据。
@@ -226,6 +235,7 @@ ruff check .
 | `jhp_testkit/patch.py` | 点路径 patch |
 | `jhp_testkit/redact.py` | 允许列表、哈希、PII 拦截 |
 | `jhp_testkit/report.py` | 报告校验与写盘 |
+| `jhp_testkit/ledger.py` | 本地提交限额 ledger |
 | `jhp_testkit/adapter.py` | 客户端边界；默认 `NullAdapter` |
 | `jhp_testkit/cli.py` | doctor / experiments / plan / run / submit / report |
 

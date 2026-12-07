@@ -77,6 +77,7 @@ def test_plan_run_and_submit_refusal(tmp_path, capsys):
         "submit",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
+        "--ledger", str(tmp_path / "ledger.json"),
         "--confirm",
     ]) == 2
     assert "disabled" in capsys.readouterr().err
@@ -117,6 +118,7 @@ def test_manual_assignment_is_marked_and_rejected(tmp_path, capsys):
         "submit",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
+        "--ledger", str(tmp_path / "ledger.json"),
         "--confirm",
     ]) == 2
     assert "manual" in capsys.readouterr().err
@@ -141,6 +143,7 @@ def test_submit_with_active_catalog_still_needs_adapter(tmp_path, capsys):
         "submit",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
+        "--ledger", str(tmp_path / "ledger.json"),
         "--confirm",
     ]) == 2
     assert "no client adapter" in capsys.readouterr().err
@@ -244,6 +247,7 @@ def test_tampered_constraints_are_rejected(tmp_path, capsys):
         "submit",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
+        "--ledger", str(tmp_path / "ledger.json"),
         "--confirm",
     ]) == 2
     assert "constraints" in capsys.readouterr().err
@@ -288,3 +292,73 @@ def test_imei_like_bucket_is_rejected(tmp_path, capsys):
         "--no-pii",
     ]) == 2
     assert "distance_bucket" in capsys.readouterr().err
+
+
+def test_min_sdk_too_new_is_rejected(tmp_path, capsys):
+    payload = catalog_payload(active=True, enabled=True)
+    payload["experiments"][0]["min_sdk"] = "99.0.0"
+    catalog = tmp_path / "experiments.json"
+    catalog.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert main([
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--anonymous-id", "tester-1",
+        "--out", str(tmp_path / "plan.json"),
+    ]) == 2
+    assert "min_sdk" in capsys.readouterr().err
+
+
+def test_submit_ledger_enforces_cooldown(tmp_path, capsys, monkeypatch):
+    class FakeAdapter:
+        name = "fake"
+
+        def dry_run(self, plan):
+            return {"submitted": False}
+
+        def submit(self, plan, *, confirm):
+            return {"submitted": True, "outcome": "success"}
+
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: FakeAdapter())
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+
+    args = [
+        "submit",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--ledger", str(ledger),
+        "--confirm",
+    ]
+    assert main(args) == 0
+    assert ledger.exists()
+    assert main(args) == 2
+    assert "cooldown" in capsys.readouterr().err
+
+
+def test_adapter_without_submission_does_not_record(tmp_path, capsys, monkeypatch):
+    class FakeAdapter:
+        name = "fake"
+
+        def dry_run(self, plan):
+            return {"submitted": False}
+
+        def submit(self, plan, *, confirm):
+            return {"submitted": False, "outcome": "error"}
+
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: FakeAdapter())
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+
+    assert main([
+        "submit",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--ledger", str(ledger),
+        "--confirm",
+    ]) == 2
+    assert "did not confirm" in capsys.readouterr().err
+    assert not ledger.exists()

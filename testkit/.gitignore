@@ -10,5 +10,6 @@ reports/
 out/
 plan.json
 report.json
+ledger.json
 *.local.json
 build/

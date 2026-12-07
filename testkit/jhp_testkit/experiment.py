@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from packaging.version import InvalidVersion, Version
+
 from .patch import PatchError, apply_patch
 
 CATALOG_SCHEMA = "jhp.testkit.experiments/1"
@@ -161,6 +163,10 @@ class Experiment:
         min_sdk = raw.get("min_sdk", "0.3.0.dev1")
         if not isinstance(min_sdk, str) or not min_sdk:
             raise CatalogError("min_sdk must be a non-empty string")
+        try:
+            Version(min_sdk)
+        except InvalidVersion as exc:
+            raise CatalogError(f"min_sdk is not a valid version: {min_sdk!r}") from exc
 
         return cls(
             id=experiment_id,
