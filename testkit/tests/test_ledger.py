@@ -1,0 +1,94 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from jhp_testkit.experiment import Experiment
+from jhp_testkit.ledger import Ledger, LedgerError
+
+NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+
+def experiment(**overrides):
+    values = {
+        "id": "exp-test",
+        "title": "test",
+        "status": "active",
+        "risk": "low",
+        "control": {},
+        "test": {"body.x": 1},
+        "max_submits": 2,
+        "cooldown_s": 600,
+        "daily_cap": 3,
+    }
+    values.update(overrides)
+    return Experiment(**values)
+
+
+def test_cooldown_and_max_submits(tmp_path):
+    ledger = Ledger.load(tmp_path / "ledger.json")
+    exp = experiment()
+    ledger.check(exp, "sha256:tester", now=NOW)
+    ledger.record(exp, "sha256:tester", "control", now=NOW)
+
+    with pytest.raises(LedgerError, match="cooldown"):
+        ledger.check(exp, "sha256:tester", now=NOW + timedelta(seconds=10))
+
+    later = NOW + timedelta(seconds=700)
+    ledger.check(exp, "sha256:tester", now=later)
+    ledger.record(exp, "sha256:tester", "test", now=later)
+
+    with pytest.raises(LedgerError, match="max_submits"):
+        ledger.check(exp, "sha256:tester", now=later + timedelta(seconds=700))
+
+
+def test_daily_cap_is_per_utc_day(tmp_path):
+    ledger = Ledger.load(tmp_path / "ledger.json")
+    exp = experiment(max_submits=10, daily_cap=1, cooldown_s=0)
+    ledger.record(exp, "sha256:tester", "control", now=NOW)
+
+    with pytest.raises(LedgerError, match="daily_cap"):
+        ledger.check(exp, "sha256:tester", now=NOW + timedelta(hours=1))
+
+    ledger.check(exp, "sha256:tester", now=NOW + timedelta(days=1))
+
+
+def test_corrupt_ledger_fails_closed(tmp_path):
+    path = tmp_path / "ledger.json"
+    path.write_text("{", encoding="utf-8")
+    with pytest.raises(LedgerError, match="cannot parse"):
+        Ledger.load(path)
+
+
+def test_naive_timestamp_is_rejected(tmp_path):
+    path = tmp_path / "ledger.json"
+    path.write_text(
+        '{"schema":"jhp.testkit.ledger/1","entries":['
+        '{"experiment_id":"exp-test","tester_hash":"sha256:tester",'
+        '"arm":"control","at":"2026-12-07T12:00:00"}]}',
+        encoding="utf-8",
+    )
+    with pytest.raises(LedgerError, match="timezone"):
+        Ledger.load(path)
+
+
+def test_outcome_is_allow_listed(tmp_path):
+    ledger = Ledger.load(tmp_path / "ledger.json")
+    exp = experiment(cooldown_s=0)
+    ledger.record(exp, "sha256:tester", "control", outcome="token abc", now=NOW)
+    assert ledger.entries[0]["outcome"] == "unknown"
+
+
+def test_existing_custom_parent_is_not_chmodded(tmp_path, monkeypatch):
+    parent = tmp_path / "custom"
+    parent.mkdir()
+    calls = []
+    monkeypatch.setattr(
+        "jhp_testkit.ledger.os.chmod",
+        lambda path, mode: calls.append((Path(path), mode)),
+    )
+    ledger = Ledger.load(parent / "ledger.json")
+    ledger.ensure_writable()
+    assert all(path != parent for path, _mode in calls)
+
+

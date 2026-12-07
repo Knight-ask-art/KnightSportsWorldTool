@@ -51,6 +51,12 @@ def test_empty_test_patch_is_rejected():
         ExperimentCatalog.from_dict(catalog_payload(test={}))
 
 
+def test_invalid_min_sdk_is_rejected():
+    with pytest.raises(CatalogError, match="min_sdk"):
+        ExperimentCatalog.from_dict(catalog_payload(min_sdk="banana"))
+
+
+
 def test_multi_variable_patch_is_rejected():
     payload = catalog_payload()
     payload["experiments"][0]["control"] = {"body.a": 1, "body.b": 1}
