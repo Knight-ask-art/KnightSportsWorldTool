@@ -5,7 +5,7 @@
 | 版本 | 支持 |
 |---|---|
 | `0.2.5`（稳定版） | 安全修复 |
-| `0.3.0-test.*`（测试 SDK） | 安全修复 + 实验暂停 |
+| `0.3.0.dev1` / `0.3.0-test.*`（测试 SDK） | 安全修复；实验暂停需升级或加载新 catalog |
 | 更早版本 | 不保证 |
 
 ## 报告漏洞
@@ -14,8 +14,8 @@
 
 优先渠道：
 
-1. 邮件：`knightaskx@gmail.com`，标题 `[SECURITY] 好想跑`。
-2. 如果仓库启用了 GitHub Security Advisories，也可以通过仓库 Security 页私密提交。
+1. GitHub Security Advisories：仓库 **Security** 页 → **Report a vulnerability**。
+2. 邮件：`knightaskx@gmail.com`，标题 `[SECURITY] 好想跑`。
 
 请附：
 
@@ -43,7 +43,9 @@
 
 ## 安全港
 
-在本人账号、本人设备、授权环境内，按本策略进行善意研究，不构成对项目的攻击。
+在本人账号、本人设备、**本项目代码**范围内，按本策略进行善意研究，不构成对项目的
+攻击。安全港**不授权**你测试运动世界校园或任何第三方服务；那需要对方单独授权。
+
 请不要：
 
 - 访问他人账号或数据。
@@ -61,4 +63,4 @@
 
 - 邮箱：`knightaskx@gmail.com`
 - QQ 群：仅用于一般使用求助，**不要**在群里发安全漏洞细节。
-- GitHub Issues：仅用于非敏感问题；敏感内容请走邮件。
+- GitHub Issues：仅用于非敏感问题；敏感内容请走 Security Advisories 或邮件。

@@ -1,36 +1,16 @@
-好想跑 (Haoxiangpao)
+jhp-testkit
 Copyright 2026 Knight-ask-art
 
-This product includes software developed by third parties. The original
-licenses in the respective directories prevail. This list is not exhaustive;
-if you believe a component is missing, please open an issue.
+This package is self-contained. It does not include the app frontend or the
+private client.
 
-Runtime / frontend
+Runtime dependency
 ------------------
-- Leaflet 1.9.4 — BSD-2-Clause — https://leafletjs.com
-- React Bits "Lanyard" — MIT — https://github.com/DavidHDev/react-bits
-- Three.js — MIT — https://threejs.org
-- JetBrains Mono — SIL Open Font License 1.1
-- ZCOOL XiaoWei — SIL Open Font License 1.1
-- Patrick Hand — SIL Open Font License 1.1
+- jsonschema — MIT — https://github.com/python-jsonschema/jsonschema
 
-Python dependencies
--------------------
-- PyCryptodome — BSD-2-Clause / Public Domain
-- requests — Apache-2.0
-- pywebview — BSD-3-Clause
-- pythonnet — MIT
-
-Development / build
--------------------
+Development / CI
+----------------
 - pytest — MIT
-- NumPy — BSD-3-Clause
-- OpenCV — Apache-2.0
-- cryptography — Apache-2.0 / BSD-3-Clause
-- Nuitka — Apache-2.0
-- PyInstaller — GPL-2.0-or-later with bootloader exception (compatibility fallback only)
+- ruff — MIT
 
-Third-party directories
------------------------
-- third_party/ 下的内容保留其原有许可证，不属于本仓库 Apache-2.0 授权范围。
-- Android platform-tools 等 SDK 组件受其各自条款约束，不随本仓库源代码授权。
+The repository root NOTICE describes the app binaries and frontend assets.

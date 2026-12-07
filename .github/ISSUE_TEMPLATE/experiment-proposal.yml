@@ -75,7 +75,7 @@ body:
       options:
         - label: 这是单变量实验，不同时改多个字段
           required: true
-        - label: 默认控制组，实验组随机分配
+        - label: 默认控制组，实验组按 SHA-256 确定性随机分配
           required: true
         - label: 不涉及自动提交、批量账号、绕过验证
           required: true

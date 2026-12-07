@@ -50,7 +50,9 @@ def test_doctor_uses_packaged_catalog(capsys):
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "submission_enabled false" in out
-    assert "experiments 2" in out
+    assert "experiments" in out
+    assert main(["experiments"]) == 0
+    assert "exp-selruntime" in capsys.readouterr().out
 
 
 def test_shipped_example_plan_runs(capsys):

@@ -13,8 +13,8 @@
 ## 检查清单
 
 - [ ] 有测试，或说明为什么不需要
-- [ ] `python -m pytest tests -q` 通过
-- [ ] `python -m ruff check .` 通过（或说明遗留问题）
+- [ ] testkit：`cd testkit && python -m pytest -q`、`ruff check .`
+- [ ] app（源码进入后）：`cd app && python -m pytest tests -q`、`ruff check .`
 - [ ] 不包含 token、账号、密码、坐标、设备指纹、HAR
 - [ ] 不改变默认行为，或已在 issue 中单独批准
 - [ ] 不削弱 dry-run、`--confirm`、冷却、限额、脱敏、停止规则

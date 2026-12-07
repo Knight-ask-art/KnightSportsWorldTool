@@ -11,7 +11,7 @@
   <a href="https://github.com/Knight-ask-art/KnightSportsWorldTool/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/Knight-ask-art/KnightSportsWorldTool?style=flat-square&label=release&color=2E4A7D"></a>
   <a href="https://github.com/Knight-ask-art/KnightSportsWorldTool/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/Knight-ask-art/KnightSportsWorldTool/total?style=flat-square&label=downloads&color=4E7657"></a>
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2E4A7D?style=flat-square&logo=windows11&logoColor=white">
-  <img alt="local" src="https://img.shields.io/badge/network-127.0.0.1%20only-B6483C?style=flat-square">
+  <img alt="local" src="https://img.shields.io/badge/network-local%20service%20127.0.0.1-B6483C?style=flat-square">
   <img alt="free" src="https://img.shields.io/badge/price-free-4E7657?style=flat-square">
 </p>
 
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <sub>本地分析 · 本地校验 · 数据留在本机</sub>
+  <sub>本地分析 · 本地校验 · 提交仅发官方服务</sub>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 </p>
 
 > [!IMPORTANT]
-> **完全免费，禁止倒卖。** 本项目没有付费版、付费安装、付费技术支持。若你是付费购买的，请立即申请退款并举报商家。
+> **官方二进制免费；testkit 与仓库文档 Apache-2.0。** 没有付费版、付费安装、付费技术支持。若你是付费购买的，请立即申请退款并举报商家；项目名称/Logo 不随代码授权。
 >
 > **只登自己的号。** 仅用于本人账号与已授权环境，不要处理他人账号或未授权数据。
 
@@ -49,10 +49,10 @@
 | 项目 | 当前状态 |
 |---|---|
 | 版本 | **v0.2.5** · stable · 2026-11-19 |
-| 回滚版本 | 无（需要时可手动装回 v0.2.4） |
+| 回滚版本 | 无自动回滚；需要时手动装回 v0.2.4 |
 | 系统 | Windows 10 / 11 · 64 位 |
-| 网络 | 本机 `127.0.0.1` 工作台 |
-| 价格 | 完全免费 · 禁止倒卖 |
+| 网络 | 本地工作台绑定 `127.0.0.1`；提交时访问官方服务 |
+| 价格 | 官方二进制免费；testkit/文档 Apache-2.0 |
 
 
 
@@ -63,7 +63,7 @@
 </p>
 
 <p align="center">
-  <sub>登录前免责声明确认、免费 / 防倒卖提示</sub>
+  <sub>登录页示意（截图来自旧版，当前界面以 v0.2.5 为准）</sub>
 </p>
 
 ---
@@ -123,7 +123,7 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 | 场景 | 做法 |
 |---|---|
 | 手动升级 | 下载新安装包 / zip，覆盖旧目录，`data/` 留着别删 |
-| 回滚到 v0.2.3 | 本版不设自动回滚；需要时手动下载 v0.2.3 资产覆盖。设备指纹和 `data/` 兼容，登录状态保留 |
+| 回滚到 v0.2.4 | 本版不设自动回滚；需要时手动下载 v0.2.4 资产覆盖。设备指纹和 `data/` 兼容，登录状态保留 |
 | 完整性 | 安装包和 zip 都会校验；校验不过会自动换镜像 |
 | 更新清单 | 程序自动读取，普通使用不用管 |
 
@@ -147,7 +147,7 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 | ✅ 适合 | ⛔ 不适合 |
 |---|---|
 | 只登自己的账号 | 登别人的账号、批量代跑 |
-| 想看清楚每次分析的数据 | 商业倒卖、付费安装、二次售卖 |
+| 想看清楚每次分析的数据 | 冒充官方、付费安装、付费技术支持 |
 | 已授权环境下的学习 / 研究 | 未授权测试、破坏服务器 |
 
 ---
@@ -215,20 +215,20 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 <details>
 <summary><b>会不会上传我的数据？</b></summary>
 
-工作台只监听 `127.0.0.1`，不经过第三方服务器。提交时只向运动世界校园官方服务发送这次跑步需要的数据；不读取相册。服务端要求人脸校验时才会调用本机摄像头，照片直接上传到学校的人脸校验接口，不在本机保存。
+工作台本地服务只绑定 `127.0.0.1`；提交时只向运动世界校园官方服务发送这次跑步需要的数据；不使用第三方分析/遥测。不读取相册。服务端要求人脸校验时才会调用本机摄像头，照片直接上传到学校的人脸校验接口，不在本机保存。
 </details>
 
 ---
 
 ## 开源与社区
 
-本项目使用 **Apache-2.0** 许可证，欢迎 issue 和 PR。
+仓库文档与 `testkit/` 使用 **Apache-2.0** 许可证；app 源码暂不在此仓库。欢迎 issue 和 PR。
 
 - 贡献指南：[`CONTRIBUTING.md`](CONTRIBUTING.md)
 - 行为准则：[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 - 安全策略：[`SECURITY.md`](SECURITY.md)
 - 治理与实验流程：[`GOVERNANCE.md`](GOVERNANCE.md)
-- 联系与支持：[`CONTACT.md`](CONTACT.md)
+- 联系与支持：[`CONTACT.md`](CONTACT.md) · [`SUPPORT.md`](SUPPORT.md)
 - 更新日志：[`CHANGELOG.md`](CHANGELOG.md)
 - 测试 SDK 核心：[`testkit/`](testkit/README.md)（自包含，默认 dry-run，不提交）
 
@@ -238,16 +238,17 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 - 邮箱：`knightaskx@gmail.com`
 - QQ 群：软件「设置 → 关于 → 加入 QQ 群」（加群暗号：皮卡丘）
 
-安全漏洞请不要开公开 issue，发邮件到 `knightaskx@gmail.com`。
+安全漏洞请走仓库 **Security → Report a vulnerability**，或发邮件到 `knightaskx@gmail.com`；不要开公开 issue。
 
 ## 关于
 
 - 只支持 Windows 10 / 11 64 位；安装版和便携版都不会覆盖 `data/`。
 - 只登自己的账号；不提供批量、代跑或人脸绕过。
-- 发布页只放安装包、更新清单和这份说明。
+- 发布页放安装包、更新清单、社区文档和 `testkit/`。
 
 > [!NOTE]
-> 源码、内部研究资料和采集样本不随安装包分发。
+> app 源码目前不在此仓库；`testkit/` 源码在此仓库，按 Apache-2.0 授权。
+> 安装包内的第三方组件许可见根 `NOTICE`，testkit 见 `testkit/NOTICE`。
 
 ---
 
@@ -261,12 +262,14 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 
 ## 免责声明
 
-> 本软件仅供个人学习、技术研究及交流使用。请仅用于本人账号与已授权环境，不要处理他人账号或未授权数据。
+> 本软件会向运动世界校园官方服务提交跑步数据。请仅用于本人账号与已授权环境，遵守学校规则和当地法律；不保证成绩有效，账号或学校处理的风险由使用者自行承担。
 >
 > 软件按“现状”提供，不提供任何明示或暗示的担保；因使用不当、违规操作或恶意滥用产生的一切后果，由使用者自行承担。完整条款以软件内《软件使用协议与免责声明》为准。
+>
+> 仓库文档与 `testkit/` 代码按 Apache-2.0 授权；app 源码未发布；项目名称与 Logo 不随代码授权。
 
 <p align="center">
-  <b>本项目完全免费。若您付费购买，请立即申请退款并举报商家。</b>
+  <b>官方二进制免费。若您付费购买，请立即申请退款并举报商家。</b>
 </p>
 
 <p align="center">

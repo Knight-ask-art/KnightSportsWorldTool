@@ -1,7 +1,8 @@
 # CODEOWNERS
 #
 # 维护者：@Knight-ask-art
-# 启用分支保护后，敏感路径需要 2 个 approve（GitHub 的分支保护规则里设置）。
+# 当前只有 1 名 maintainer，main 分支保护尚未启用；目标是在招到 reviewer 后
+# 启用 PR + CI + 敏感路径额外 review。不要声称 2 approvals 已强制执行。
 #
 # 全局
 * @Knight-ask-art
@@ -11,4 +12,10 @@
 /testkit/jhp_testkit/report.py @Knight-ask-art
 /testkit/jhp_testkit/adapter.py @Knight-ask-art
 /testkit/jhp_testkit/experiment.py @Knight-ask-art
+/testkit/jhp_testkit/cli.py @Knight-ask-art
+/testkit/jhp_testkit/data/experiments.json @Knight-ask-art
+/testkit/jhp_testkit/data/schema/ @Knight-ask-art
 /.github/workflows/ @Knight-ask-art
+/GOVERNANCE.md @Knight-ask-art
+/SECURITY.md @Knight-ask-art
+/CONTRIBUTING.md @Knight-ask-art

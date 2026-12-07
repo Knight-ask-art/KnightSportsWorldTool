@@ -13,7 +13,7 @@
 
 ## 为什么自包含
 
-公开仓库的 `main` 只放发布页，不包含私有客户端源码。为了避免“开源 SDK 依赖闭源
+公开仓库的 `main` 是发布页 + 社区文档 + `testkit/`，不包含私有客户端源码。为了避免“开源 SDK 依赖闭源
 `replica`”这种不完整状态，这个包只负责：
 
 1. 读内置实验目录（`jhp_testkit/data/experiments.json`）
@@ -21,8 +21,7 @@
 3. 确定性随机分组
 4. 报告脱敏、PII 拦截、schema 校验
 
-真正提交由 `ClientAdapter` 接口承担；社区可以接自己的客户端，或者等私有源码进入
-公开仓库后再接。
+真正提交由 `ClientAdapter` 接口承担；社区可以接自己的客户端，或等 app 源码公开后再接。
 
 ---
 
@@ -69,7 +68,7 @@ python -m jhp_testkit submit --plan plan.json --confirm
 # error: submission is disabled in the catalog
 ```
 
-生成单臂脱敏报告：
+生成单臂脱敏报告（需要 active catalog；默认 catalog 是 draft）：
 
 ```powershell
 python -m jhp_testkit report `
@@ -232,9 +231,18 @@ ruff check .
 
 ---
 
+## 版本与发布
+
+- 包版本：`0.3.0.dev1`；测试通道：`0.3.0-test.N`。约定 `devN` 对应 `test.N`，不要用同一个 wheel 发两个通道。
+- 发布：GitHub **pre-release**，tag `testkit-v0.3.0-test.N`，附 wheel/sdist + SHA256。
+- 稳定版更新器必须忽略 `testkit-*` tag；testkit 不自动更新。
+- 每次发布前：CI 全绿、隐私 review、dry-run 冒烟、`CHANGELOG.md` 更新。
+
+---
+
 ## 联系
 
 - GitHub Issues：仓库 Issues 页
 - 邮箱：`knightaskx@gmail.com`
 - QQ 群：软件「设置 → 关于 → 加入 QQ 群」（加群暗号：皮卡丘）
-- 安全漏洞：走私密邮件，不要开公开 issue
+- 安全漏洞：走仓库 Security → Report a vulnerability，或私密邮件；不要开公开 issue
