@@ -3,9 +3,9 @@
 感谢你愿意帮「好想跑」。这个项目同时是一个协议研究工具和一个真实提交客户端，
 所以贡献规则比普通项目更严格：**正确、可复核、不伤害用户**优先于速度。
 
-> 说明：本仓库 `main` 目前是发布页（`README.md`、`assets/`、`latest.json`），
-> 完整源码和测试 SDK 会在后续 PR 进入。下面的开发步骤以源码进入后的目录布局为准；
-> 在此之前，欢迎通过 issue、邮箱或 QQ 群反馈。
+> 说明：本仓库 `main` 目前是发布页（`README.md`、`assets/`、`latest.json`）。
+> `testkit/` 是自包含的测试 SDK 核心，不依赖私有客户端；完整 app 源码会在后续 PR 进入。
+> 下面的 `app/` 开发步骤以完整源码进入后的目录布局为准；`testkit/` 现在就可以开发。
 
 ## 先读这些
 
@@ -46,7 +46,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 python -m pytest tests -q
-python -m ruff check .
+ruff check .
 ```
 
 只跑定向测试：
@@ -55,11 +55,31 @@ python -m ruff check .
 python -m pytest tests\test_rundata_variation.py tests\test_v012.py -q
 ```
 
+## 测试 SDK 开发
+
+`testkit/` 是独立的 Python 包，不依赖 `app/` 或 `replica`：
+
+```powershell
+cd testkit
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+python -m pytest -q
+ruff check .
+```
+
+改 `testkit/` 时：
+
+- 提交前必须跑 `pytest` 和 `ruff`。
+- 新增报告字段必须先加 allowlist 和 schema，再写代码。
+- 不允许在 `testkit/` 里加网络代码、token、账号、坐标。
+- 不允许删除 `dry-run`、`--confirm`、PII 拦截、实验状态检查。
+
 ## 提交前检查
 
 - [ ] 新增/修改行为有测试，或说明为什么不需要。
 - [ ] `python -m pytest tests -q` 通过。
-- [ ] `python -m ruff check .` 通过。
+- [ ] `ruff check .` 通过。
 - [ ] 没有 token、账号、坐标、设备指纹、HAR、真实回执。
 - [ ] 没有改变默认行为，或已经在 issue 里单独批准。
 - [ ] 没有削弱 `dry-run`、`--confirm`、冷却、限额、脱敏、停止规则。
@@ -71,8 +91,9 @@ python -m pytest tests\test_rundata_variation.py tests\test_v012.py -q
 - 一个 PR 只做一件事；不要把重构、格式化、功能混在一起。
 - 标题写清楚范围，例如 `fix(header): keep 7.4.0 tokenSign order`。
 - 描述里写：问题、证据、改了什么、怎么验证、回滚方式。
-- 敏感路径需要 2 个 approve：`testkit/transport/`、`testkit/redact.py`、
-  `testkit/report.py`、`.github/workflows/`。
+- 敏感路径需要 2 个 approve：`testkit/jhp_testkit/redact.py`、
+  `testkit/jhp_testkit/report.py`、`testkit/jhp_testkit/adapter.py`、
+  `testkit/jhp_testkit/experiment.py`、`.github/workflows/`。
 - 不接受直接 push 到 `main`。
 
 ## 不接受的内容

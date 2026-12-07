@@ -41,17 +41,24 @@ body:
     id: report
     attributes:
       label: report.json
-      description: 通过 `schema/report.schema.json` 校验后再粘贴
+      description: 通过 `testkit/jhp_testkit/data/schema/report.schema.json` 校验后再粘贴
       render: json
       placeholder: |
         {
           "schema": "jhp.testkit.report/1",
           "experiment_id": "exp-selruntime",
-          "variant_id": "body.selRunTime.policy_min",
+          "variant_id": "exp-selruntime.test",
           "assignment": "test",
+          "tester": {
+            "anonymous_id": "sha256:0123456789abcdef",
+            "platform": "android",
+            "school_tier": "A"
+          },
           "control": {"outcome": "error", "error_code": 24, "http_status": 200},
-          "test": {"outcome": "success", "error_code": 0, "http_status": 200},
-          "consent": {"own_account": true, "no_pii": true, "share_aggregate": true}
+          "test": {"outcome": "success", "error_code": 0, "http_status": 200,
+                   "rrid_hash": "sha256:abcdef0123456789"},
+          "consent": {"own_account": true, "no_pii": true, "share_aggregate": false},
+          "created_at": "2026-12-07T00:00:00Z"
         }
     validations:
       required: true
