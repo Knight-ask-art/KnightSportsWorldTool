@@ -1,0 +1,83 @@
+name: 实验提案
+description: 提议一个新的单变量实验（必须带 dex 依据和停止规则）
+title: "[experiment] "
+labels: ["experiment-proposal", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        新实验必须能回答一个明确问题，并且一次只改一个变量。
+        没有 7.4.30 dex 依据或真实回执的提案，先标 `unverified`，不要直接写代码。
+
+  - type: input
+    id: title
+    attributes:
+      label: 一句话假设
+      placeholder: "selRunTime 应取学校最小时长，而不是实际时长"
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 静态依据
+      description: 7.4.30 dex 的类/方法/行号，或真实回执
+      placeholder: |
+        - 类：Lcom/zjwh/.../BaseRunPImpl;
+        - 方法：getUploadEntity()
+        - 观察：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: variants
+    attributes:
+      label: 控制组 / 实验组
+      description: 分别改哪个字段，值是什么
+      placeholder: |
+        control: body.selRunTime = actual_duration
+        test: body.selRunTime = policy_min
+    validations:
+      required: true
+
+  - type: textarea
+    id: risk
+    attributes:
+      label: 风险
+      description: 账号、服务端、隐私、回归
+    validations:
+      required: true
+
+  - type: textarea
+    id: stop
+    attributes:
+      label: 停止规则
+      description: 出现什么现象必须暂停
+      placeholder: |
+        - 连续两次 24
+        - 账号警告/封禁
+        - 控制组也失败
+    validations:
+      required: true
+
+  - type: input
+    id: sample
+    attributes:
+      label: 预期样本量
+      placeholder: "≥30 份有效报告；≥2 个学校/设备复现"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: 确认
+      options:
+        - label: 这是单变量实验，不同时改多个字段
+          required: true
+        - label: 默认控制组，实验组随机分配
+          required: true
+        - label: 不涉及自动提交、批量账号、绕过验证
+          required: true
+        - label: 报告只收脱敏字段
+          required: true

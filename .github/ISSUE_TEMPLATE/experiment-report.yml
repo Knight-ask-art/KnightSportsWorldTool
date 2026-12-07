@@ -1,0 +1,71 @@
+name: 实验回执
+description: 提交测试 SDK 的脱敏实验报告（report.json）
+title: "[report] "
+labels: ["experiment-report", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只提交 `jhp-testkit report` 生成的脱敏 JSON。
+        **不要**贴 token、账号、坐标、学校名、设备指纹、HAR、原始请求/响应。
+        如果报告含疑似个人信息，请先删除或发邮件到 `knightaskx@gmail.com`。
+
+  - type: input
+    id: experiment
+    attributes:
+      label: 实验 ID
+      placeholder: "exp-selruntime"
+    validations:
+      required: true
+
+  - type: input
+    id: sdk
+    attributes:
+      label: SDK 版本
+      placeholder: "0.3.0-test.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: assignment
+    attributes:
+      label: 分组
+      options:
+        - control
+        - test
+        - manual
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: report.json
+      description: 通过 `schema/report.schema.json` 校验后再粘贴
+      render: json
+      placeholder: |
+        {
+          "schema": "jhp.testkit.report/1",
+          "experiment_id": "exp-selruntime",
+          "variant_id": "body.selRunTime.policy_min",
+          "assignment": "test",
+          "control": {"outcome": "error", "error_code": 24, "http_status": 200},
+          "test": {"outcome": "success", "error_code": 0, "http_status": 200},
+          "consent": {"own_account": true, "no_pii": true, "share_aggregate": true}
+        }
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: 确认
+      options:
+        - label: 这是我本人账号，且我有权使用
+          required: true
+        - label: 报告已脱敏，不含 token/账号/坐标/学校/设备指纹
+          required: true
+        - label: 我同意维护者把结果用于聚合分析
+          required: true
+        - label: 我理解测试版可能失败或被标记，不保证成绩有效
+          required: true

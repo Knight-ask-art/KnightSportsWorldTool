@@ -210,6 +210,25 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 
 ---
 
+## 开源与社区
+
+本项目使用 **Apache-2.0** 许可证，欢迎 issue 和 PR。
+
+- 贡献指南：[`CONTRIBUTING.md`](CONTRIBUTING.md)
+- 行为准则：[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- 安全策略：[`SECURITY.md`](SECURITY.md)
+- 治理与实验流程：[`GOVERNANCE.md`](GOVERNANCE.md)
+- 联系与支持：[`CONTACT.md`](CONTACT.md)
+- 更新日志：[`CHANGELOG.md`](CHANGELOG.md)
+
+联系渠道：
+
+- GitHub Issues：仓库 Issues 页
+- 邮箱：`knightaskx@gmail.com`
+- QQ 群：软件「设置 → 关于 → 加入 QQ 群」（加群暗号：皮卡丘）
+
+安全漏洞请不要开公开 issue，发邮件到 `knightaskx@gmail.com`。
+
 ## 关于
 
 - 只支持 Windows 10 / 11 64 位；安装版和便携版都不会覆盖 `data/`。
