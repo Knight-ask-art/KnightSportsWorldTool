@@ -1,0 +1,49 @@
+name: 功能建议
+description: 提议一个功能或改进
+title: "[feature] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先说明使用场景和边界。涉及提交体、签名、请求头、默认行为的建议，
+        需要先有 dex 依据或真实回执。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决什么问题
+      placeholder: "现在...，导致..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议怎么做
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 影响范围
+      options:
+        - 文档 / 测试
+        - UI / 交互
+        - 数据生成
+        - 提交体 / 签名 / 请求头
+        - 测试 SDK / 实验
+        - 构建 / 发布
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 安全确认
+      options:
+        - label: 不涉及自动提交、批量账号、绕过验证
+          required: true
+        - label: 不改变默认行为，或已说明需要单独批准
+          required: true

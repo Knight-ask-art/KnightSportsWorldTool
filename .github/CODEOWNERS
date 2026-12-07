@@ -1,0 +1,14 @@
+# CODEOWNERS
+#
+# 维护者：@Knight-ask-art
+# 启用分支保护后，敏感路径需要 2 个 approve（GitHub 的分支保护规则里设置）。
+#
+# 全局
+* @Knight-ask-art
+
+# 敏感路径
+/testkit/transport/ @Knight-ask-art
+/testkit/redact.py @Knight-ask-art
+/testkit/report.py @Knight-ask-art
+/.github/workflows/ @Knight-ask-art
+/scripts/release/ @Knight-ask-art
