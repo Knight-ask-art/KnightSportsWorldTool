@@ -45,10 +45,10 @@ ALLOWED_TOP = {
     "schema",
     "experiment_id",
     "variant_id",
+    "experiment_hash",
     "assignment",
     "tester",
-    "control",
-    "test",
+    "result",
     "consent",
     "created_at",
 }
@@ -73,7 +73,11 @@ class PiiError(ValueError):
 
 
 def hash_value(value: Any) -> str:
-    """Return a short, non-reversible hash for an opaque identifier."""
+    """Return a short pseudonymous hash for an opaque identifier.
+
+    This is a stable 64-bit prefix, not an anonymity guarantee.  Callers should
+    use a random tester id rather than a phone number or student id.
+    """
     text = str(value)
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -108,6 +112,17 @@ def _copy_result(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _phone_like_hash(value: Any) -> bool:
+    if not isinstance(value, str) or not HASH_RE.fullmatch(value):
+        return False
+    digits = value[7:]
+    for index in range(len(digits) - 10):
+        run = digits[index:index + 11]
+        if run.isdigit() and run[0] == "1" and run[1] in "3456789":
+            return True
+    return False
+
+
 def redact_report(report: dict[str, Any]) -> dict[str, Any]:
     """Return a new report containing only allow-listed fields.
 
@@ -127,15 +142,21 @@ def redact_report(report: dict[str, Any]) -> dict[str, Any]:
             key: tester[key] for key in ALLOWED_TESTER if key in tester
         }
 
-    for part in ("control", "test"):
-        if part in report:
-            out[part] = _copy_result(report[part])
+    if "result" in report:
+        out["result"] = _copy_result(report["result"])
 
     consent = report.get("consent")
     if isinstance(consent, dict):
         out["consent"] = {
             key: consent[key] for key in ALLOWED_CONSENT if key in consent
         }
+
+    tester = out.get("tester")
+    if isinstance(tester, dict) and _phone_like_hash(tester.get("anonymous_id")):
+        raise PiiError("report contains a phone-like tester hash")
+    result = out.get("result")
+    if isinstance(result, dict) and _phone_like_hash(result.get("rrid_hash")):
+        raise PiiError("report contains a phone-like rrid hash")
 
     assert_no_pii(out)
     return out
@@ -157,11 +178,6 @@ def assert_no_pii(value: Any) -> None:
         return
     if value.startswith("sha256:"):
         if HASH_RE.fullmatch(value):
-            digits = value[7:]
-            for index in range(len(digits) - 10):
-                run = digits[index:index + 11]
-                if run.isdigit() and run[0] == "1" and run[1] in "3456789":
-                    raise PiiError("report contains a phone-like hash")
             return
         raise PiiError("report contains a malformed hash")
     if PHONE_RE.search(value):

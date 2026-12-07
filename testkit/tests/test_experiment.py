@@ -67,6 +67,42 @@ def test_invalid_patch_path_is_rejected():
         ExperimentCatalog.from_dict(payload)
 
 
+def test_object_patch_value_is_rejected():
+    payload = catalog_payload()
+    payload["experiments"][0]["control"] = {"body": {"selRunTime": "actual"}}
+    payload["experiments"][0]["test"] = {"body.selRunTime": "policy"}
+    with pytest.raises(CatalogError, match="must not be an object"):
+        ExperimentCatalog.from_dict(payload)
+
+
+def test_cross_arm_overlap_is_rejected():
+    payload = catalog_payload()
+    payload["experiments"][0]["control"] = {"body.a": 1}
+    payload["experiments"][0]["test"] = {"body.a.b": 2}
+    with pytest.raises(CatalogError, match="overlap"):
+        ExperimentCatalog.from_dict(payload)
+
+
+def test_definition_hash_is_stable_and_sensitive():
+    first = ExperimentCatalog.from_dict(catalog_payload()).get("exp-selruntime")
+    second = ExperimentCatalog.from_dict(catalog_payload()).get("exp-selruntime")
+    changed = catalog_payload()
+    changed["experiments"][0]["test"] = {"body.selRunTime": "other"}
+    third = ExperimentCatalog.from_dict(changed).get("exp-selruntime")
+    assert first.definition_hash() == second.definition_hash()
+    assert first.definition_hash() != third.definition_hash()
+
+
+def test_definition_hash_ignores_lifecycle_metadata():
+    draft = ExperimentCatalog.from_dict(catalog_payload()).get("exp-selruntime")
+    active = ExperimentCatalog.from_dict(
+        catalog_payload(status="active", title="renamed", risk="high")
+    ).get("exp-selruntime")
+    assert draft.definition_hash() == active.definition_hash()
+
+
+
+
 def test_overlapping_patch_paths_are_rejected():
     payload = catalog_payload()
     payload["experiments"][0]["control"] = {"body.a.b": 2, "body.a": 1}

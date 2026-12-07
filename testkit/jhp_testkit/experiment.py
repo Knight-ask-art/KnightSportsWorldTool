@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -16,6 +18,15 @@ VALID_RISK = {"low", "medium", "high"}
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
 
 
+def _validate_patch_values(name: str, patch: dict[str, Any]) -> None:
+    for path, value in patch.items():
+        if isinstance(value, dict):
+            raise CatalogError(
+                f"{name} patch value for {path!r} must not be an object; "
+                "use dotted paths"
+            )
+
+
 def _validate_patch_paths(name: str, patch: dict[str, Any]) -> None:
     paths = sorted(patch)
     for index, left in enumerate(paths):
@@ -23,6 +34,18 @@ def _validate_patch_paths(name: str, patch: dict[str, Any]) -> None:
             if right.startswith(left + "."):
                 raise CatalogError(
                     f"{name} patch has overlapping paths: {left!r} and {right!r}"
+                )
+
+
+def _validate_cross_arm_paths(control: dict[str, Any], test: dict[str, Any]) -> None:
+    for left in control:
+        for right in test:
+            if left == right:
+                continue
+            if left.startswith(right + ".") or right.startswith(left + "."):
+                raise CatalogError(
+                    "control/test patch paths overlap: "
+                    f"{left!r} and {right!r}"
                 )
 
 
@@ -115,8 +138,11 @@ class Experiment:
         test = dict(test)
 
         try:
+            _validate_patch_values("control", control)
+            _validate_patch_values("test", test)
             _validate_patch_paths("control", control)
             _validate_patch_paths("test", test)
+            _validate_cross_arm_paths(control, test)
             applied_control = apply_patch({}, control)
             applied_test = apply_patch({}, test)
         except PatchError as exc:
@@ -141,8 +167,8 @@ class Experiment:
             title=title,
             status=status,
             risk=risk,
-            control=dict(control),
-            test=dict(test),
+            control=control,
+            test=test,
             max_submits=_require_int(raw, "max_submits", 2, 1, 10),
             cooldown_s=_require_int(raw, "cooldown_s", 600, 0, 86_400),
             daily_cap=_require_int(raw, "daily_cap", 3, 1, 10),
@@ -156,14 +182,32 @@ class Experiment:
             "title": self.title,
             "status": self.status,
             "risk": self.risk,
-            "control": self.control,
-            "test": self.test,
+            "control": copy.deepcopy(self.control),
+            "test": copy.deepcopy(self.test),
             "max_submits": self.max_submits,
             "cooldown_s": self.cooldown_s,
             "daily_cap": self.daily_cap,
             "requires_official_control": self.requires_official_control,
             "min_sdk": self.min_sdk,
         }
+
+    def definition_hash(self) -> str:
+        payload = json.dumps(
+            {
+                "id": self.id,
+                "control": copy.deepcopy(self.control),
+                "test": copy.deepcopy(self.test),
+                "max_submits": self.max_submits,
+                "cooldown_s": self.cooldown_s,
+                "daily_cap": self.daily_cap,
+                "requires_official_control": self.requires_official_control,
+                "min_sdk": self.min_sdk,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)

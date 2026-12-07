@@ -7,7 +7,10 @@
     "schema",
     "experiment_id",
     "variant_id",
+    "experiment_hash",
     "assignment",
+    "deterministic_assignment",
+    "manual_assignment",
     "anonymous_id_hash",
     "control_patch",
     "test_patch",
@@ -16,11 +19,18 @@
   ],
   "properties": {
     "schema": {"const": "jhp.testkit.plan/1"},
-    "experiment_id": {"type": "string", "minLength": 1},
-    "variant_id": {"type": "string", "minLength": 1},
+    "experiment_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"},
+    "variant_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,63}\\.(control|test)$"
+    },
+    "experiment_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
     "assignment": {"enum": ["control", "test", "manual"]},
     "deterministic_assignment": {"enum": ["control", "test"]},
-    "manual_assignment": {"type": ["string", "null"], "enum": ["control", "test", null]},
+    "manual_assignment": {
+      "type": ["string", "null"],
+      "enum": ["control", "test", null]
+    },
     "anonymous_id_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
     "seed": {"type": "integer"},
     "route_hash": {"type": ["string", "null"]},
@@ -28,16 +38,21 @@
     "test_patch": {"type": "object", "minProperties": 1},
     "constraints": {
       "type": "object",
-      "required": ["max_submits", "cooldown_s", "daily_cap"],
+      "required": [
+        "max_submits",
+        "cooldown_s",
+        "daily_cap",
+        "requires_official_control"
+      ],
       "properties": {
         "max_submits": {"type": "integer", "minimum": 1, "maximum": 10},
         "cooldown_s": {"type": "integer", "minimum": 0, "maximum": 86400},
         "daily_cap": {"type": "integer", "minimum": 1, "maximum": 10},
         "requires_official_control": {"type": "boolean"}
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "created_at": {"type": "string", "minLength": 1}
   },
-  "additionalProperties": true
+  "additionalProperties": false
 }

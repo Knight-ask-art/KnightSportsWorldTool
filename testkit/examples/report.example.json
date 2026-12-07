@@ -1,23 +1,18 @@
 {
   "schema": "jhp.testkit.report/1",
   "experiment_id": "exp-selruntime",
-  "variant_id": "exp-selruntime.test",
-  "assignment": "test",
+  "variant_id": "exp-selruntime.control",
+  "experiment_hash": "sha256:200898edcb74b001",
+  "assignment": "control",
   "tester": {
     "anonymous_id": "sha256:0123456789abcdef",
     "platform": "android",
     "school_tier": "A"
   },
-  "control": {
+  "result": {
     "outcome": "error",
     "error_code": 24,
     "http_status": 200
-  },
-  "test": {
-    "outcome": "success",
-    "error_code": 0,
-    "http_status": 200,
-    "rrid_hash": "sha256:abcdef0123456789"
   },
   "consent": {
     "own_account": true,

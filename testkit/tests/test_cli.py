@@ -1,18 +1,19 @@
 import json
+from pathlib import Path
 
 from jhp_testkit.cli import main
 
 
-def catalog_payload():
+def catalog_payload(active=False, enabled=False):
     return {
         "schema": "jhp.testkit.experiments/1",
         "updated_at": "2026-12-07T00:00:00Z",
-        "submission_enabled": False,
+        "submission_enabled": enabled,
         "experiments": [
             {
                 "id": "exp-selruntime",
                 "title": "selRunTime",
-                "status": "draft",
+                "status": "active" if active else "draft",
                 "risk": "low",
                 "control": {"body.selRunTime": "actual_duration"},
                 "test": {"body.selRunTime": "policy_min"},
@@ -26,32 +27,13 @@ def catalog_payload():
     }
 
 
-def write_catalog(tmp_path):
+def write_catalog(tmp_path, active=False, enabled=False):
     path = tmp_path / "experiments.json"
-    path.write_text(json.dumps(catalog_payload()), encoding="utf-8")
+    path.write_text(json.dumps(catalog_payload(active, enabled)), encoding="utf-8")
     return path
 
 
-def write_active_catalog(tmp_path):
-    payload = catalog_payload()
-    payload["submission_enabled"] = True
-    payload["experiments"][0]["status"] = "active"
-    path = tmp_path / "experiments.json"
-    path.write_text(json.dumps(payload), encoding="utf-8")
-    return path
-
-
-def test_doctor_and_experiments(tmp_path, capsys):
-    catalog = write_catalog(tmp_path)
-    assert main(["doctor", "--catalog", str(catalog)]) == 0
-    out = capsys.readouterr().out
-    assert "submission_enabled false" in out
-    assert main(["experiments", "--catalog", str(catalog)]) == 0
-    assert "exp-selruntime" in capsys.readouterr().out
-
-
-def test_plan_run_and_submit_refusal(tmp_path, capsys):
-    catalog = write_catalog(tmp_path)
+def make_plan(tmp_path, catalog, *extra):
     plan_path = tmp_path / "plan.json"
     assert main([
         "plan",
@@ -59,16 +41,34 @@ def test_plan_run_and_submit_refusal(tmp_path, capsys):
         "--experiment", "exp-selruntime",
         "--anonymous-id", "tester-1",
         "--out", str(plan_path),
+        *extra,
     ]) == 0
+    return plan_path
+
+
+def test_doctor_uses_packaged_catalog(capsys):
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "submission_enabled false" in out
+    assert "experiments 2" in out
+
+
+def test_shipped_example_plan_runs(capsys):
+    path = Path(__file__).resolve().parent.parent / "examples" / "plan.selruntime.json"
+    assert main(["run", "--plan", str(path)]) == 0
+    assert '"submitted": false' in capsys.readouterr().out
+
+
+
+def test_plan_run_and_submit_refusal(tmp_path, capsys):
+    catalog = write_catalog(tmp_path)
+    plan_path = make_plan(tmp_path, catalog)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     assert plan["schema"] == "jhp.testkit.plan/1"
     assert plan["assignment"] in {"control", "test"}
+    assert plan["experiment_hash"].startswith("sha256:")
 
-    assert main([
-        "run",
-        "--catalog", str(catalog),
-        "--plan", str(plan_path),
-    ]) == 0
+    assert main(["run", "--catalog", str(catalog), "--plan", str(plan_path)]) == 0
     assert '"submitted": false' in capsys.readouterr().out
 
     assert main([
@@ -80,68 +80,36 @@ def test_plan_run_and_submit_refusal(tmp_path, capsys):
     assert "disabled" in capsys.readouterr().err
 
 
-def test_report_writes_redacted_json(tmp_path, capsys):
-    catalog = write_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--out", str(plan_path),
-    ]) == 0
-
+def test_report_writes_single_arm_result(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
     report_path = tmp_path / "report.json"
     assert main([
         "report",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
         "--out", str(report_path),
-        "--control-outcome", "error",
-        "--control-error", "24",
-        "--control-http", "200",
-        "--test-outcome", "success",
-        "--test-rrid", "1234567890",
+        "--outcome", "error",
+        "--error-code", "24",
+        "--http-status", "200",
+        "--rrid", "1234567890",
         "--i-own-account",
         "--no-pii",
     ]) == 0
     text = report_path.read_text(encoding="utf-8")
     assert "1234567890" not in text
-    assert "sha256:" in text
     assert '"rrid_hash"' in text
+    assert '"result"' in text
 
 
-def test_manual_assignment_is_marked(tmp_path, capsys):
-    catalog = write_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--assignment", "control",
-        "--out", str(plan_path),
-    ]) == 0
+def test_manual_assignment_is_marked_and_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog, "--assignment", "control")
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     assert plan["assignment"] == "manual"
     assert plan["manual_assignment"] == "control"
     assert plan["deterministic_assignment"] in {"control", "test"}
-    assert plan["variant_id"].endswith(".control")
-
-
-def test_submit_rejects_tampered_patches(tmp_path, capsys):
-    catalog = write_active_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--out", str(plan_path),
-    ]) == 0
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    plan["test_patch"] = {"body.selRunTime": "evil"}
-    plan_path.write_text(json.dumps(plan), encoding="utf-8")
 
     assert main([
         "submit",
@@ -149,20 +117,24 @@ def test_submit_rejects_tampered_patches(tmp_path, capsys):
         "--plan", str(plan_path),
         "--confirm",
     ]) == 2
-    assert "patches" in capsys.readouterr().err
+    assert "manual" in capsys.readouterr().err
+
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert "manual" in capsys.readouterr().err
 
 
 def test_submit_with_active_catalog_still_needs_adapter(tmp_path, capsys):
-    catalog = write_active_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--out", str(plan_path),
-    ]) == 0
-
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
     assert main([
         "submit",
         "--catalog", str(catalog),
@@ -172,40 +144,98 @@ def test_submit_with_active_catalog_still_needs_adapter(tmp_path, capsys):
     assert "no client adapter" in capsys.readouterr().err
 
 
-def test_submit_rejects_manual_assignment(tmp_path, capsys):
-    catalog = write_active_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--assignment", "control",
-        "--out", str(plan_path),
-    ]) == 0
+def test_tampered_experiment_id_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["experiment_id"] = "eyJhbGciOiJIUzI1NiJ9"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
 
+    report_path = tmp_path / "report.json"
     assert main([
-        "submit",
+        "report",
         "--catalog", str(catalog),
         "--plan", str(plan_path),
-        "--confirm",
-    ]) == 2
-    assert "manual" in capsys.readouterr().err
-
-
-def test_submit_rejects_manual_assignment_even_if_edited(tmp_path, capsys):
-    catalog = write_active_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
         "--anonymous-id", "tester-1",
-        "--assignment", "control",
-        "--out", str(plan_path),
-    ]) == 0
+        "--out", str(report_path),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert not report_path.exists()
+
+
+def test_tampered_anonymous_id_hash_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    plan["assignment"] = "control"
+    plan["anonymous_id_hash"] = "sha256:13800138000abcde"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    report_path = tmp_path / "report.json"
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
+        "--out", str(report_path),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert not report_path.exists()
+    assert "anonymous_id" in capsys.readouterr().err
+
+
+def test_tampered_arm_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    other = "test" if plan["assignment"] == "control" else "control"
+    plan["assignment"] = other
+    plan["deterministic_assignment"] = other
+    plan["variant_id"] = f"exp-selruntime.{other}"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    report_path = tmp_path / "report.json"
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
+        "--out", str(report_path),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert not report_path.exists()
+    assert "deterministic_assignment" in capsys.readouterr().err
+
+
+def test_tampered_variant_id_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["variant_id"] = "31.2304,121.4737"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+
+
+def test_tampered_constraints_are_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["constraints"]["max_submits"] = 10
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
 
     assert main([
@@ -214,28 +244,45 @@ def test_submit_rejects_manual_assignment_even_if_edited(tmp_path, capsys):
         "--plan", str(plan_path),
         "--confirm",
     ]) == 2
-    assert "manual" in capsys.readouterr().err
-
+    assert "constraints" in capsys.readouterr().err
 
 
 def test_malformed_plan_is_a_clean_error(tmp_path, capsys):
     catalog = write_catalog(tmp_path)
-    plan_path = tmp_path / "plan.json"
-    assert main([
-        "plan",
-        "--catalog", str(catalog),
-        "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
-        "--out", str(plan_path),
-    ]) == 0
+    plan_path = make_plan(tmp_path, catalog)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     plan["assignment"] = ["control"]
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
 
-    assert main([
-        "run",
-        "--catalog", str(catalog),
-        "--plan", str(plan_path),
-    ]) == 2
+    assert main(["run", "--catalog", str(catalog), "--plan", str(plan_path)]) == 2
     assert "plan schema" in capsys.readouterr().err
 
+
+def test_phone_like_anonymous_id_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path)
+    for value in ("13800138000", "138-0013-8000", "+8613800138000", "138 0013 8000"):
+        assert main([
+            "plan",
+            "--catalog", str(catalog),
+            "--experiment", "exp-selruntime",
+            "--anonymous-id", value,
+            "--out", str(tmp_path / "plan.json"),
+        ]) == 2
+        assert "random tester id" in capsys.readouterr().err
+
+
+def test_imei_like_bucket_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    plan_path = make_plan(tmp_path, catalog)
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--anonymous-id", "tester-1",
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--distance-bucket", "356938035643809",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert "distance_bucket" in capsys.readouterr().err

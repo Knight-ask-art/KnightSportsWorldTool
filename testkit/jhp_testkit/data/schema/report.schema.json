@@ -1,24 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/jhp-testkit/report.schema.json",
-  "title": "jhp-testkit redacted report",
+  "title": "jhp-testkit single-arm report",
   "type": "object",
   "required": [
     "schema",
     "experiment_id",
     "variant_id",
+    "experiment_hash",
     "assignment",
     "tester",
-    "control",
-    "test",
+    "result",
     "consent",
     "created_at"
   ],
   "properties": {
     "schema": {"const": "jhp.testkit.report/1"},
-    "experiment_id": {"type": "string", "minLength": 1},
-    "variant_id": {"type": "string", "minLength": 1},
-    "assignment": {"enum": ["control", "test", "manual"]},
+    "experiment_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"},
+    "variant_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,63}\\.(control|test)$"
+    },
+    "experiment_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
+    "assignment": {"enum": ["control", "test"]},
     "tester": {
       "type": "object",
       "required": ["anonymous_id", "platform", "school_tier"],
@@ -29,8 +33,7 @@
       },
       "additionalProperties": false
     },
-    "control": {"$ref": "#/$defs/result"},
-    "test": {"$ref": "#/$defs/result"},
+    "result": {"$ref": "#/$defs/result"},
     "consent": {
       "type": "object",
       "required": ["own_account", "no_pii", "share_aggregate"],
@@ -52,9 +55,15 @@
         "error_code": {"type": "integer", "minimum": 0, "maximum": 999999},
         "http_status": {"type": "integer", "minimum": 100, "maximum": 599},
         "rrid_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{16}$"},
-        "duration_ms": {"type": "integer", "minimum": 0},
-        "distance_bucket": {"type": "string", "pattern": "^[0-9]+(-[0-9]+|\\+)?$"},
-        "steps_bucket": {"type": "string", "pattern": "^[0-9]+(-[0-9]+|\\+)?$"},
+        "duration_ms": {"type": "integer", "minimum": 0, "maximum": 86400000},
+        "distance_bucket": {
+          "type": "string",
+          "pattern": "^[0-9]{1,6}(-[0-9]{1,6}|\\+)?$"
+        },
+        "steps_bucket": {
+          "type": "string",
+          "pattern": "^[0-9]{1,6}(-[0-9]{1,6}|\\+)?$"
+        },
         "is_cheat": {"type": "integer", "enum": [0, 1]},
         "policy": {"type": "integer", "enum": [0, 1]},
         "message_class": {
