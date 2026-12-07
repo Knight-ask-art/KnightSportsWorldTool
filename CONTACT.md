@@ -12,7 +12,7 @@
 
 **不要**在公开 issue 里贴漏洞细节、token、账号、坐标或可复现的攻击代码。
 
-请发邮件到 `knightaskx@gmail.com`，标题写 `[SECURITY] 好想跑`，并附：
+请优先使用仓库 **Security → Report a vulnerability** 私密提交；也可以发邮件到 `knightaskx@gmail.com`，标题写 `[SECURITY] 好想跑`，并附：
 
 - 受影响版本
 - 复现步骤

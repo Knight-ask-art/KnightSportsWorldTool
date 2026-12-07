@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         感谢反馈。提交前请先搜索已有 issue，并删除 token、账号、坐标、学校、设备指纹、HAR。
-        安全漏洞请不要走这里，发邮件到 `knightaskx@gmail.com`。
+        安全漏洞请不要走这里，走仓库 Security → Report a vulnerability，或发邮件到 `knightaskx@gmail.com`。
 
   - type: input
     id: version
@@ -23,10 +23,10 @@ body:
     attributes:
       label: 平台
       options:
-        - Windows 10/11
-        - macOS
-        - Linux
-        - Android（测试 SDK）
+        - Windows 10/11（app）
+        - Windows（仅 testkit）
+        - macOS / Linux（仅 testkit）
+        - Android（仅 testkit）
         - 其他
     validations:
       required: true

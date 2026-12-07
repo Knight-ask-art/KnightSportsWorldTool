@@ -1,6 +1,7 @@
 name: testkit
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "testkit/**"

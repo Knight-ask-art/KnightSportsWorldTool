@@ -48,7 +48,7 @@ body:
           "schema": "jhp.testkit.report/1",
           "experiment_id": "exp-selruntime",
           "variant_id": "exp-selruntime.test",
-          "experiment_hash": "sha256:0123456789abcdef",
+          "experiment_hash": "sha256:200898edcb74b001",
           "assignment": "test",
           "tester": {
             "anonymous_id": "sha256:0123456789abcdef",

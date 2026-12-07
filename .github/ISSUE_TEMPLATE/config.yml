@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: 私密报告安全漏洞
+    url: https://github.com/Knight-ask-art/KnightSportsWorldTool/security/advisories/new
+    about: 走 GitHub Security Advisory；不要在公开 issue 贴敏感信息
   - name: 邮件联系维护者
     url: mailto:knightaskx@gmail.com
-    about: 私密问题、安全漏洞、账号解绑说明；不要在公开 issue 贴敏感信息
+    about: 私密问题、账号解绑说明；不要在公开 issue 贴敏感信息

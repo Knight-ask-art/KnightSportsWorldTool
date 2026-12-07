@@ -5,6 +5,9 @@ This product includes software developed by third parties. The original
 licenses in the respective directories prevail. This list is not exhaustive;
 if you believe a component is missing, please open an issue.
 
+Scope: this NOTICE covers the app binaries and frontend assets. The
+self-contained testkit has its own NOTICE at testkit/NOTICE.
+
 Runtime / frontend
 ------------------
 - Leaflet 1.9.4 — BSD-2-Clause — https://leafletjs.com
