@@ -10,7 +10,9 @@ reports/
 out/
 plan.json
 report.json
+identity.json
 ledger.json
 *.lock
 *.local.json
+*.identity.json
 build/
