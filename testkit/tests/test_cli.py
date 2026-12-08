@@ -2,9 +2,12 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from jhp_testkit.assignment import anonymous_hash, assignment_for
 from jhp_testkit.cli import main
 from jhp_testkit.identity import Identity
+from jhp_testkit.ledger import LedgerError
 
 
 def catalog_payload(active=False, enabled=False):
@@ -36,17 +39,53 @@ def write_catalog(tmp_path, active=False, enabled=False):
     return path
 
 
-def make_plan(tmp_path, catalog, *extra):
+def make_plan(tmp_path, catalog, *extra, anonymous_id="tester-1"):
     plan_path = tmp_path / "plan.json"
     assert main([
         "plan",
         "--catalog", str(catalog),
         "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
+        "--anonymous-id", anonymous_id,
         "--out", str(plan_path),
         *extra,
     ]) == 0
     return plan_path
+
+
+def write_catalog_limits(tmp_path, **limits):
+    payload = catalog_payload(active=True, enabled=True)
+    payload["experiments"][0].update(limits)
+    path = tmp_path / "experiments.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def submit_args(catalog, plan_path, ledger):
+    return [
+        "submit",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--ledger", str(ledger),
+        "--confirm",
+    ]
+
+
+class RecordingAdapter:
+    name = "fake"
+
+    def __init__(self, submitted=True, outcome="success"):
+        self.calls = 0
+        self.submitted = submitted
+        self.outcome = outcome
+        self.confirm = None
+
+    def dry_run(self, plan):
+        return {"submitted": False}
+
+    def submit(self, plan, *, confirm):
+        self.calls += 1
+        self.confirm = confirm
+        return {"submitted": self.submitted, "outcome": self.outcome}
 
 
 def test_doctor_uses_packaged_catalog(capsys):
@@ -566,3 +605,106 @@ def test_adapter_without_submission_does_not_record(tmp_path, capsys, monkeypatc
     ]) == 2
     assert "did not confirm" in capsys.readouterr().err
     assert not ledger.exists()
+
+
+def test_submit_ledger_enforces_max_submits(tmp_path, capsys, monkeypatch):
+    adapter = RecordingAdapter()
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+    catalog = write_catalog_limits(
+        tmp_path, max_submits=1, cooldown_s=0, daily_cap=10
+    )
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+    args = submit_args(catalog, plan_path, ledger)
+
+    assert main(args) == 0
+    assert adapter.calls == 1
+    assert main(args) == 2
+    assert "max_submits" in capsys.readouterr().err
+    assert adapter.calls == 1
+
+
+def test_submit_ledger_enforces_daily_cap(tmp_path, capsys, monkeypatch):
+    adapter = RecordingAdapter()
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+    catalog = write_catalog_limits(
+        tmp_path, max_submits=10, cooldown_s=0, daily_cap=1
+    )
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+    args = submit_args(catalog, plan_path, ledger)
+
+    assert main(args) == 0
+    assert adapter.calls == 1
+    assert main(args) == 2
+    assert "daily_cap" in capsys.readouterr().err
+    assert adapter.calls == 1
+
+
+def test_submit_rejects_corrupt_ledger(tmp_path, capsys, monkeypatch):
+    adapter = RecordingAdapter()
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text("{not json", encoding="utf-8")
+
+    assert main(submit_args(catalog, plan_path, ledger)) == 2
+    assert "cannot parse ledger" in capsys.readouterr().err
+    assert adapter.calls == 0
+    assert ledger.read_text(encoding="utf-8") == "{not json"
+
+
+def test_submit_reports_ledger_write_failure(tmp_path, capsys, monkeypatch):
+    adapter = RecordingAdapter()
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    # Patches stdlib os.replace; only the ledger's atomic save calls it here.
+    monkeypatch.setattr("jhp_testkit.ledger.os.replace", fail_replace)
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+
+    assert main(submit_args(catalog, plan_path, ledger)) == 2
+    assert "do not retry blindly" in capsys.readouterr().err
+    assert adapter.calls == 1
+    assert not ledger.exists()
+
+
+def test_submit_lock_failure_skips_adapter(tmp_path, capsys, monkeypatch):
+    adapter = RecordingAdapter()
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+
+    def fail_lock(_handle):
+        raise LedgerError("another submit is holding the ledger lock")
+
+    monkeypatch.setattr("jhp_testkit.ledger._lock_handle", fail_lock)
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog)
+    ledger = tmp_path / "ledger.json"
+
+    assert main(submit_args(catalog, plan_path, ledger)) == 2
+    assert "holding the ledger lock" in capsys.readouterr().err
+    assert adapter.calls == 0
+    assert not ledger.exists()
+
+
+@pytest.mark.parametrize("anonymous_id", ["tester-1", "tester-4"])
+def test_submit_ledger_records_outcome_and_arm(tmp_path, monkeypatch, anonymous_id):
+    adapter = RecordingAdapter(outcome="error")
+    monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
+    catalog = write_catalog(tmp_path, active=True, enabled=True)
+    plan_path = make_plan(tmp_path, catalog, anonymous_id=anonymous_id)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    ledger = tmp_path / "ledger.json"
+
+    assert main(submit_args(catalog, plan_path, ledger)) == 0
+    entries = json.loads(ledger.read_text(encoding="utf-8"))["entries"]
+    assert len(entries) == 1
+    assert entries[0]["outcome"] == "error"
+    assert entries[0]["arm"] == plan["assignment"]
+    assert adapter.confirm is True
+
