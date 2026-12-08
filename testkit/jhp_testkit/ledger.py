@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +25,33 @@ DEFAULT_LEDGER = Path.home() / ".jhp-testkit" / "ledger.json"
 
 class LedgerError(RuntimeError):
     """Raised when the ledger is corrupt or a limit is exceeded."""
+
+
+def _lock_handle(handle: Any) -> None:
+    try:
+        import msvcrt
+    except ImportError:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        return
+    handle.seek(0)
+    handle.write(b"0")
+    handle.flush()
+    handle.seek(0)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+
+
+def _unlock_handle(handle: Any) -> None:
+    try:
+        import msvcrt
+    except ImportError:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return
+    handle.seek(0)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _parse_time(value: Any) -> datetime:
@@ -66,6 +95,26 @@ class Ledger:
                     raise LedgerError(f"ledger entry missing {key}")
             _parse_time(entry["at"])
         return cls(ledger_path, entries)
+
+    @classmethod
+    @contextmanager
+    def locked(cls, path: str | Path | None = None) -> Iterator[Ledger]:
+        ledger_path = Path(path).expanduser() if path else DEFAULT_LEDGER
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = ledger_path.with_name(ledger_path.name + ".lock")
+        mode = "r+b" if lock_path.exists() else "w+b"
+        try:
+            handle = open(lock_path, mode)
+        except OSError as exc:
+            raise LedgerError(f"cannot open ledger lock {lock_path}: {exc}") from exc
+        try:
+            _lock_handle(handle)
+            yield cls.load(ledger_path)
+        finally:
+            try:
+                _unlock_handle(handle)
+            finally:
+                handle.close()
 
     def _relevant(self, experiment: Experiment, tester_hash: str) -> list[dict[str, Any]]:
         return [
@@ -125,6 +174,9 @@ class Ledger:
     def ensure_writable(self) -> None:
         self._prepare_parent()
         try:
+            if self.path.exists():
+                self._save()
+                return
             fd, temp_name = tempfile.mkstemp(
                 dir=self.path.parent,
                 prefix=self.path.name,

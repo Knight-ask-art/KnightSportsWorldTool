@@ -11,5 +11,6 @@ out/
 plan.json
 report.json
 ledger.json
+*.lock
 *.local.json
 build/

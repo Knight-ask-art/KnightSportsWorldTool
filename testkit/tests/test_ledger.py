@@ -92,3 +92,27 @@ def test_existing_custom_parent_is_not_chmodded(tmp_path, monkeypatch):
     assert all(path != parent for path, _mode in calls)
 
 
+def test_locked_loads_and_creates_lock_file(tmp_path):
+    path = tmp_path / "ledger.json"
+    with Ledger.locked(path) as ledger:
+        assert ledger.entries == []
+    assert (tmp_path / "ledger.json.lock").exists()
+
+
+def test_ensure_writable_tests_existing_replace(tmp_path, monkeypatch):
+    path = tmp_path / "ledger.json"
+    path.write_text(
+        '{"schema":"jhp.testkit.ledger/1","entries":[]}',
+        encoding="utf-8",
+    )
+    ledger = Ledger.load(path)
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("read-only")
+
+    monkeypatch.setattr("jhp_testkit.ledger.os.replace", fail_replace)
+    with pytest.raises(LedgerError, match="not writable"):
+        ledger.ensure_writable()
+
+
+
