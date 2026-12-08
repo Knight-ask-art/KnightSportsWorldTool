@@ -31,9 +31,9 @@ def _lock_timeout() -> float:
         value = float(os.environ.get("JHP_LEDGER_LOCK_TIMEOUT", "120"))
     except ValueError:
         return 120.0
-    if not math.isfinite(value) or value < 0:
+    if not math.isfinite(value):
         return 120.0
-    return value
+    return max(value, 0.0)
 
 
 LOCK_TIMEOUT_S = _lock_timeout()
@@ -65,7 +65,7 @@ def _handle_lock_error(exc: OSError, deadline: float) -> None:
         raise LedgerError(f"cannot lock the ledger: {exc}") from exc
     if time.monotonic() >= deadline:
         raise LedgerError(
-            f"another submit is holding the ledger lock; try again later ({exc})"
+            "another submit is holding the ledger lock; try again later"
         ) from exc
     time.sleep(0.1)
 

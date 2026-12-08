@@ -1,3 +1,4 @@
+import errno
 import os
 import subprocess
 import sys
@@ -8,7 +9,13 @@ from pathlib import Path
 import pytest
 
 from jhp_testkit.experiment import Experiment
-from jhp_testkit.ledger import Ledger, LedgerError
+from jhp_testkit.ledger import (
+    Ledger,
+    LedgerError,
+    _handle_lock_error,
+    _is_contention,
+    _lock_timeout,
+)
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 
@@ -110,6 +117,44 @@ def test_lock_released_after_body_exception(tmp_path):
             raise RuntimeError("boom")
     with Ledger.locked(path):
         pass
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlink creation may need privileges")
+def test_symlinked_ledger_shares_lock(tmp_path):
+    target = tmp_path / "real" / "ledger.json"
+    target.parent.mkdir()
+    target.write_text(
+        '{"schema":"jhp.testkit.ledger/1","entries":[]}',
+        encoding="utf-8",
+    )
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+
+    assert Ledger.load(link).path == target.resolve()
+    with Ledger.locked(link):
+        pass
+    assert (target.parent / "ledger.json.lock").exists()
+    assert not (tmp_path / "link.json.lock").exists()
+
+
+def test_lock_timeout_parsing(monkeypatch):
+    for raw, expected in [
+        ("nan", 120.0),
+        ("inf", 120.0),
+        ("abc", 120.0),
+        ("-1", 0.0),
+        ("0.5", 0.5),
+    ]:
+        monkeypatch.setenv("JHP_LEDGER_LOCK_TIMEOUT", raw)
+        assert _lock_timeout() == expected
+
+
+def test_lock_error_classification():
+    assert _is_contention(OSError(errno.EACCES, "denied"))
+    assert _is_contention(OSError(errno.EAGAIN, "again"))
+    assert not _is_contention(OSError(errno.EBADF, "bad fd"))
+    with pytest.raises(LedgerError, match="cannot lock"):
+        _handle_lock_error(OSError(errno.EBADF, "bad fd"), time.monotonic() + 10)
 
 
 def test_lock_failure_skips_body_and_unlock(tmp_path, monkeypatch):
