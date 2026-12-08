@@ -14,6 +14,7 @@ from packaging.version import InvalidVersion, Version
 
 from . import CHANNEL, __version__
 from .adapter import AdapterError, load_adapter
+from .aggregate import AggregateError, aggregate_reports
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CatalogError, Experiment, ExperimentCatalog
 from .identity import (
@@ -370,6 +371,16 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_aggregate(args: argparse.Namespace) -> int:
+    summary = aggregate_reports(args.reports)
+    if args.out:
+        _write_json(args.out, summary)
+        print(f"wrote {args.out}")
+    else:
+        _print_json(summary)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -464,6 +475,18 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--no-pii", action="store_true")
     report.set_defaults(func=cmd_report)
 
+    aggregate = sub.add_parser(
+        "aggregate", help="summarize redacted reports without tester hashes"
+    )
+    aggregate.add_argument(
+        "--reports",
+        nargs="+",
+        required=True,
+        help="report JSON files or directories",
+    )
+    aggregate.add_argument("--out", default=None)
+    aggregate.set_defaults(func=cmd_aggregate)
+
     return parser
 
 
@@ -474,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except (
         AdapterError,
+        AggregateError,
         CatalogError,
         IdentityError,
         LedgerError,

@@ -15,6 +15,7 @@
 - `testkit` limits：本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`.lock` 串行化并发提交，已有 ledger 预检重写；`min_sdk` 做版本比较；`requires_official_control` 仍是 adapter/operator 确认的元数据。
 - `testkit` identity：首次 `plan` 生成并持久化随机 `anonymous_id` + per-install salt（POSIX 0600；Windows 继承用户目录 ACL），`anonymous_hash`/`assignment_for` 支持 HMAC-SHA256 加盐；显式 `--anonymous-id` 且不带 `--identity` 时保持无盐兼容，`--identity`/`JHP_TESTKIT_HOME` 可改路径。
 - `testkit` identity fix：`anon-<hex>` 生成 id 不再被手机号启发式误判；`tester.anonymous_id` 的哈希不再做手机号样硬拒绝（`rrid_hash` 检查保留），避免随机/加盐哈希的固定误伤。
+- `testkit` aggregate：新增 `aggregate` 命令，校验/脱敏/去重 report，只汇总 `share_aggregate=true` 的报告，按实验与臂输出计数，不含 tester/rrid 哈希、时间戳或文件路径。
 
 ### Notes
 
