@@ -105,6 +105,7 @@ def test_concurrent_processes_share_identity(tmp_path):
         out, err = proc.communicate(timeout=30)
         assert proc.returncode == 0, err
         outputs.append(out.strip())
+    assert all(outputs)
     assert len(set(outputs)) == 1
 
 
@@ -147,6 +148,13 @@ def test_corrupt_identity_is_rejected(tmp_path):
         Identity.load(path)
 
 
+def test_non_utf8_identity_is_rejected(tmp_path):
+    path = tmp_path / "identity.json"
+    path.write_bytes(b'{"schema": "\xff\xfe"}')
+    with pytest.raises(IdentityError, match="cannot read"):
+        Identity.load(path)
+
+
 def test_wrong_schema_is_rejected(tmp_path):
     path = tmp_path / "identity.json"
     path.write_text(json.dumps({"schema": "nope"}), encoding="utf-8")
@@ -175,8 +183,14 @@ def test_bad_salt_is_rejected(tmp_path):
 
 def test_identity_path_honors_testkit_home(tmp_path, monkeypatch):
     monkeypatch.setenv("JHP_TESTKIT_HOME", str(tmp_path / "home"))
-    assert identity_path() == tmp_path / "home" / "identity.json"
+    assert identity_path() == (tmp_path / "home" / "identity.json").resolve()
     assert identity_path(tmp_path / "custom.json") == tmp_path / "custom.json"
+
+
+def test_relative_testkit_home_is_rejected(monkeypatch):
+    monkeypatch.setenv("JHP_TESTKIT_HOME", "relative-home")
+    with pytest.raises(IdentityError, match="absolute"):
+        identity_path()
 
 
 @pytest.mark.parametrize(

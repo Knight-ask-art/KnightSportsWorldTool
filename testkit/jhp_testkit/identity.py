@@ -17,11 +17,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .assignment import SALT_RE
 from .redact import EMAIL_RE, PHONE_RE
 
 IDENTITY_SCHEMA = "jhp.testkit.identity/1"
 ANONYMOUS_ID_RE = re.compile(r"^anon-[0-9a-f]{32}$")
-SALT_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class IdentityError(RuntimeError):
@@ -33,12 +33,12 @@ def identity_path(value: str | Path | None = None) -> Path:
     if value is not None:
         return Path(value).expanduser()
     override = os.environ.get("JHP_TESTKIT_HOME")
-    base = (
-        Path(override).expanduser().resolve()
-        if override
-        else Path.home() / ".jhp-testkit"
-    )
-    return base / "identity.json"
+    if override:
+        base = Path(override).expanduser()
+        if not base.is_absolute():
+            raise IdentityError("JHP_TESTKIT_HOME must be an absolute path")
+        return base.resolve() / "identity.json"
+    return Path.home() / ".jhp-testkit" / "identity.json"
 
 
 def validate_anonymous_id(value: str) -> None:
@@ -71,11 +71,8 @@ class Identity:
         try:
             text = identity_file.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
-            raise IdentityError(
-                f"identity file not found: {identity_file}; run plan to create it, "
-                "or pass the --anonymous-id you used"
-            ) from exc
-        except OSError as exc:
+            raise IdentityError(f"identity file not found: {identity_file}") from exc
+        except (OSError, UnicodeDecodeError) as exc:
             raise IdentityError(f"cannot read identity {identity_file}: {exc}") from exc
         if not text.strip():
             raise IdentityError(
@@ -83,7 +80,7 @@ class Identity:
             )
         try:
             raw = json.loads(text)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except json.JSONDecodeError as exc:
             raise IdentityError(
                 f"cannot parse identity {identity_file}: {exc}; "
                 "delete the file to regenerate"
@@ -111,9 +108,9 @@ class Identity:
             raise IdentityError("identity created_at must include a timezone")
         return cls(identity_file, anonymous_id, salt, created_at)
 
-    @classmethod
+    @staticmethod
     def _check_requested_id(
-        cls, identity: Identity, anonymous_id: str | None
+        identity: Identity, anonymous_id: str | None
     ) -> Identity:
         if anonymous_id is not None and identity.anonymous_id != anonymous_id:
             raise IdentityError(

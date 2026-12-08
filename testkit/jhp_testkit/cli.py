@@ -196,7 +196,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         try:
             identity = Identity.load(identity_file)
         except IdentityError as exc:
-            print(f"identity {identity_file} (invalid: {exc})")
+            print(f"identity {identity_file} (invalid)")
+            print(f"identity_error {exc}")
         else:
             identity_hash = anonymous_hash(identity.anonymous_id, salt=identity.salt)
             print(f"identity {identity_file} (present)")
@@ -306,7 +307,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     if not args.i_own_account or not args.no_pii:
         raise ValueError("report requires --i-own-account and --no-pii")
 
-    anonymous_id, salt = _resolve_anonymous_id(args, create=False)
+    try:
+        anonymous_id, salt = _resolve_anonymous_id(args, create=False)
+    except IdentityError as exc:
+        raise IdentityError(
+            f"{exc}; report needs the identity file that created the plan"
+        ) from exc
     expected_hash = anonymous_hash(anonymous_id, salt=salt)
     if plan.get("anonymous_id_hash") != expected_hash:
         raise ValueError(
