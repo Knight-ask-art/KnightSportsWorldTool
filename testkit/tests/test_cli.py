@@ -1,7 +1,10 @@
 import json
+import os
 from pathlib import Path
 
+from jhp_testkit.assignment import anonymous_hash, assignment_for
 from jhp_testkit.cli import main
+from jhp_testkit.identity import Identity
 
 
 def catalog_payload(active=False, enabled=False):
@@ -51,6 +54,7 @@ def test_doctor_uses_packaged_catalog(capsys):
     out = capsys.readouterr().out
     assert "submission_enabled false" in out
     assert "experiments" in out
+    assert "identity" in out
     assert main(["experiments"]) == 0
     assert "exp-selruntime" in capsys.readouterr().out
 
@@ -104,6 +108,121 @@ def test_report_writes_single_arm_result(tmp_path, capsys):
     assert "1234567890" not in text
     assert '"rrid_hash"' in text
     assert '"result"' in text
+
+
+def test_plan_uses_persistent_identity_and_salted_hash(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    identity = tmp_path / "identity.json"
+    plan_path = tmp_path / "plan.json"
+    plan_args = [
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--identity", str(identity),
+        "--out", str(plan_path),
+    ]
+    assert main(plan_args) == 0
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    stored = Identity.load(identity)
+    assert plan["anonymous_id_hash"] == anonymous_hash(
+        stored.anonymous_id, salt=stored.salt
+    )
+    assert plan["deterministic_assignment"] == assignment_for(
+        stored.anonymous_id, "exp-selruntime", salt=stored.salt
+    )
+
+    second_path = tmp_path / "plan2.json"
+    assert main(plan_args[:-1] + [str(second_path)]) == 0
+    second = json.loads(second_path.read_text(encoding="utf-8"))
+    assert second["anonymous_id_hash"] == plan["anonymous_id_hash"]
+
+    report_path = tmp_path / "report.json"
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--identity", str(identity),
+        "--out", str(report_path),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["tester"]["anonymous_id"] == plan["anonymous_id_hash"]
+
+
+def test_report_with_wrong_identity_is_rejected(tmp_path, capsys):
+    catalog = write_catalog(tmp_path, active=True)
+    identity = tmp_path / "identity.json"
+    plan_path = tmp_path / "plan.json"
+    assert main([
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--identity", str(identity),
+        "--out", str(plan_path),
+    ]) == 0
+
+    other = tmp_path / "other-identity.json"
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--identity", str(other),
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 2
+    assert "does not match" in capsys.readouterr().err
+
+
+def test_explicit_id_with_identity_is_salted(tmp_path):
+    catalog = write_catalog(tmp_path, active=True)
+    identity = tmp_path / "identity.json"
+    plan_path = tmp_path / "plan.json"
+    assert main([
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--anonymous-id", "tester-1",
+        "--identity", str(identity),
+        "--out", str(plan_path),
+    ]) == 0
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    stored = Identity.load(identity)
+    assert stored.anonymous_id == "tester-1"
+    assert plan["anonymous_id_hash"] == anonymous_hash("tester-1", salt=stored.salt)
+
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--identity", str(identity),
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 0
+
+
+def test_explicit_id_without_identity_stays_legacy(tmp_path):
+    catalog = write_catalog(tmp_path)
+    plan_path = make_plan(tmp_path, catalog)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    assert plan["anonymous_id_hash"] == anonymous_hash("tester-1")
+
+
+def test_default_identity_is_created_under_testkit_home(tmp_path):
+    catalog = write_catalog(tmp_path)
+    assert main([
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--out", str(tmp_path / "plan.json"),
+    ]) == 0
+    home = Path(os.environ["JHP_TESTKIT_HOME"])
+    assert (home / "identity.json").exists()
 
 
 def test_manual_assignment_is_marked_and_rejected(tmp_path, capsys):

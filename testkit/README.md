@@ -53,13 +53,16 @@ python -m jhp_testkit experiments
 
 python -m jhp_testkit plan `
   --experiment exp-selruntime `
-  --anonymous-id local-tester-1 `
   --out plan.json
 
 python -m jhp_testkit run --plan plan.json
 ```
 
 `run` 只调用 `NullAdapter.dry_run()`，打印计划，不发请求。
+
+首次 `plan` 会在 `~/.jhp-testkit/identity.json` 生成随机 tester id 和 salt（0600），
+后续 `plan`/`report` 自动复用。可用 `--identity` 指定文件，或 `JHP_TESTKIT_HOME`
+改 identity 默认目录。显式 `--anonymous-id` 不带 `--identity` 时只用于复现旧 plan（无盐兼容模式）。
 
 提交命令存在，但默认会拒绝（默认 catalog 是 `draft` + `submission_enabled=false`）：
 
@@ -80,7 +83,6 @@ adapter/operator 自己确认官方控制组。并发 `submit` 通过 `ledger.js
 ```powershell
 python -m jhp_testkit report `
   --plan plan.json `
-  --anonymous-id local-tester-1 `
   --out report.json `
   --outcome error --error-code 24 --http-status 200 `
   --rrid YOUR_RRID `
@@ -94,8 +96,9 @@ python -m jhp_testkit report `
 `report` 只接受 `active` 实验；默认 catalog 的两个实验都是 `draft`。要演练
 `report`，先用自己的 `--catalog` 把目标实验改成 `active`。
 
-`--anonymous-id` 必须和生成 plan 时用的完全一致；`report` 会重新计算哈希和分组，
-不一致就拒绝，不信任 plan 里的字符串。
+`plan` 和 `report` 默认使用同一个本地 identity；`report` 会重新计算加盐哈希和分组，
+不一致就拒绝，不信任 plan 里的字符串。只有旧 plan 才需要显式 `--anonymous-id`
+（无盐兼容模式），或同时用 `--identity` 指定当时的 salt。
 
 ---
 
@@ -133,17 +136,26 @@ python -m jhp_testkit report `
 
 ---
 
-## 分组
+## 分组与匿名身份
 
-`assignment_for(anonymous_id, experiment_id)` 用 SHA-256 前 8 字节取模：
+`assignment_for(anonymous_id, experiment_id, salt=...)` 用 HMAC-SHA256 前 8 字节取模：
 
 ```python
-digest = sha256(f"{anonymous_id}:{experiment_id}".encode()).digest()
+key = bytes.fromhex(salt)
+digest = hmac.new(key, f"{anonymous_id}:{experiment_id}".encode(), sha256).digest()
 int.from_bytes(digest[:8], "big") % 2
 ```
 
-同一 tester + 同一实验的结果稳定；不同实验会重新分配。`--anonymous-id` 必须是
-随机 tester id；手机号、邮箱、纯数字会被拒绝。
+省略 salt 时退回旧的无盐 SHA-256。同一 tester + 同一实验 + 同一 salt 的结果稳定；
+不同实验会重新分配。`--anonymous-id` 必须是随机 tester id；手机号、邮箱、纯数字会被拒绝。
+
+默认 identity 的 id 形如 `anon-<32 hex>`，salt 是 32 字节随机值；`anonymous_hash()`
+用同一 salt 做 HMAC-SHA256，报告里只保留 16 位十六进制前缀。显式 `--anonymous-id`
+且不带 `--identity` 时保持旧的无盐哈希，方便复现旧 plan；要加盐就同时给 `--identity`
+（identity 文件会保存这个 id 和随机 salt），或省略 `--anonymous-id` 使用自动 identity。
+
+`identity.json` 只在本机使用，权限 0600。不要分享、提交或同步它；删除后下次会生成新
+id，旧 plan 和 ledger 记录将无法匹配。
 
 CLI `--assignment` 可以手动覆盖：plan 会记 `assignment: "manual"`，并保留
 `deterministic_assignment` 和 `manual_assignment`；`submit` 和 `report` 都会拒绝
@@ -156,7 +168,7 @@ manual，避免把人工分组当随机结果提交/汇总。
 只允许：
 
 - `experiment_id`、`variant_id`、`experiment_hash`、`assignment`
-- `tester.anonymous_id`（64-bit 伪匿名哈希，不是匿名保证）、`platform`、`school_tier`
+- `tester.anonymous_id`（加盐 HMAC 的 64-bit 前缀，不是匿名保证）、`platform`、`school_tier`
 - `result`：`outcome`、`error_code`、`http_status`、`rrid_hash`、
   `duration_ms`、`distance_bucket`、`steps_bucket`、`is_cheat`、`policy`、
   `message_class`
@@ -213,6 +225,7 @@ class MyAdapter:
 - 默认 dry-run；没有网络代码。
 - `submission_enabled=false`；`submit` 默认拒绝。
 - 本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`--ledger` 可改路径；`.lock` 串行化并发提交。
+- 本地 identity 保存随机/显式 id + salt（0600），不进入 plan/report；删除后旧 plan 无法匹配。
 - 一次只改一个变量；控制组/实验组由实验定义。
 - 报告写盘前脱敏；PII 直接报错。
 - 不收集任何可直接识别个人身份的数据。
@@ -233,7 +246,8 @@ ruff check .
 | 文件 | 职责 |
 |---|---|
 | `jhp_testkit/experiment.py` | 实验目录、校验、状态 |
-| `jhp_testkit/assignment.py` | 确定性分组 |
+| `jhp_testkit/identity.py` | 本地随机身份、salt、权限 |
+| `jhp_testkit/assignment.py` | 确定性分组、加盐哈希 |
 | `jhp_testkit/patch.py` | 点路径 patch |
 | `jhp_testkit/redact.py` | 允许列表、哈希、PII 拦截 |
 | `jhp_testkit/report.py` | 报告校验与写盘 |

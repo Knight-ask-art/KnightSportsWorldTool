@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -17,9 +16,10 @@ from . import CHANNEL, __version__
 from .adapter import AdapterError, load_adapter
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CatalogError, Experiment, ExperimentCatalog
+from .identity import Identity, IdentityError, identity_path, validate_anonymous_id
 from .ledger import DEFAULT_LEDGER, Ledger, LedgerError
 from .patch import PatchError
-from .redact import EMAIL_RE, PHONE_RE, PiiError, hash_value, message_class
+from .redact import PiiError, hash_value, message_class
 from .report import ReportError, validate_against_schema, write_report
 
 PLAN_SCHEMA = "jhp.testkit.plan/1"
@@ -74,20 +74,23 @@ def _load_plan(path: str | Path) -> dict[str, Any]:
     return raw
 
 
-def _validate_anonymous_id(value: str) -> None:
-    if not value or len(value) < 4:
-        raise ValueError("anonymous id must be at least 4 characters")
-    normalized = re.sub(r"[\s\-()+.]", "", value)
-    if normalized.startswith("86") and len(normalized) == 13:
-        normalized = normalized[2:]
-    if (
-        PHONE_RE.search(normalized)
-        or normalized.isdigit()
-        or EMAIL_RE.search(value)
-    ):
-        raise ValueError(
-            "anonymous id must be a random tester id, not a phone/email/all-digit id"
+def _resolve_anonymous_id(args: argparse.Namespace) -> tuple[str, str | None]:
+    """Return ``(anonymous_id, salt)``.
+
+    Omitting ``--anonymous-id`` uses the persistent local identity (random id
+    plus per-install salt).  Passing ``--anonymous-id`` keeps the legacy
+    unsalted hash unless ``--identity`` is also given.
+    """
+    if args.anonymous_id is not None:
+        validate_anonymous_id(args.anonymous_id)
+        if args.identity is None:
+            return args.anonymous_id, None
+        identity = Identity.load_or_create(
+            args.identity, anonymous_id=args.anonymous_id
         )
+        return identity.anonymous_id, identity.salt
+    identity = Identity.load_or_create(args.identity)
+    return identity.anonymous_id, identity.salt
 
 
 def _check_min_sdk(experiment: Experiment) -> None:
@@ -178,11 +181,14 @@ def _without_none(value: dict[str, Any]) -> dict[str, Any]:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     catalog = _load_catalog(args)
+    identity_file = identity_path(getattr(args, "identity", None))
+    state = "present" if identity_file.exists() else "not created"
     print(f"jhp-testkit {__version__} (channel {CHANNEL})")
     print(f"python {sys.version.split()[0]}")
     print(f"catalog {_resolve_catalog(args.catalog)}")
     print(f"experiments {len(catalog.experiments)}")
     print(f"submission_enabled {str(catalog.submission_enabled).lower()}")
+    print(f"identity {identity_file} ({state})")
     print("adapter null (dry-run only)")
     return 0
 
@@ -196,14 +202,14 @@ def cmd_experiments(args: argparse.Namespace) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    _validate_anonymous_id(args.anonymous_id)
     catalog = _load_catalog(args)
     experiment = catalog.get(args.experiment)
     _check_min_sdk(experiment)
     if experiment.status == "retired":
         raise CatalogError(f"experiment {experiment.id} is retired")
 
-    deterministic = assignment_for(args.anonymous_id, experiment.id)
+    anonymous_id, salt = _resolve_anonymous_id(args)
+    deterministic = assignment_for(anonymous_id, experiment.id, salt=salt)
     manual = args.assignment
     arm = manual or deterministic
     assignment = "manual" if manual else deterministic
@@ -215,7 +221,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "assignment": assignment,
         "deterministic_assignment": deterministic,
         "manual_assignment": manual,
-        "anonymous_id_hash": anonymous_hash(args.anonymous_id),
+        "anonymous_id_hash": anonymous_hash(anonymous_id, salt=salt),
         "seed": args.seed,
         "route_hash": args.route_hash,
         "control_patch": experiment.control,
@@ -286,11 +292,16 @@ def cmd_report(args: argparse.Namespace) -> int:
     if not args.i_own_account or not args.no_pii:
         raise ValueError("report requires --i-own-account and --no-pii")
 
-    _validate_anonymous_id(args.anonymous_id)
-    expected_hash = anonymous_hash(args.anonymous_id)
+    anonymous_id, salt = _resolve_anonymous_id(args)
+    expected_hash = anonymous_hash(anonymous_id, salt=salt)
     if plan.get("anonymous_id_hash") != expected_hash:
-        raise ValueError("anonymous_id does not match the plan")
-    expected_deterministic = assignment_for(args.anonymous_id, plan["experiment_id"])
+        raise ValueError(
+            "anonymous_id does not match the plan; use the same --anonymous-id "
+            "or --identity that created the plan"
+        )
+    expected_deterministic = assignment_for(
+        anonymous_id, plan["experiment_id"], salt=salt
+    )
     if plan.get("deterministic_assignment") != expected_deterministic:
         raise ValueError("deterministic_assignment does not match the anonymous id")
     if plan.get("assignment") != expected_deterministic:
@@ -353,6 +364,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     doctor = sub.add_parser("doctor", parents=[common], help="show local status")
+    doctor.add_argument(
+        "--identity",
+        default=None,
+        help="identity file (default: ~/.jhp-testkit/identity.json)",
+    )
     doctor.set_defaults(func=cmd_doctor)
 
     experiments = sub.add_parser("experiments", parents=[common], help="list experiments")
@@ -360,7 +376,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     plan = sub.add_parser("plan", parents=[common], help="create a single-variable plan")
     plan.add_argument("--experiment", required=True)
-    plan.add_argument("--anonymous-id", required=True, help="local-only random tester id")
+    plan.add_argument(
+        "--anonymous-id",
+        default=None,
+        help="optional legacy tester id; omit to use the local identity",
+    )
+    plan.add_argument(
+        "--identity",
+        default=None,
+        help="identity file (default: ~/.jhp-testkit/identity.json)",
+    )
     plan.add_argument("--assignment", choices=["control", "test"], default=None)
     plan.add_argument("--seed", type=int, default=0)
     plan.add_argument("--route-hash", default=None)
@@ -386,7 +411,16 @@ def build_parser() -> argparse.ArgumentParser:
     report = sub.add_parser("report", parents=[common], help="write a single-arm report")
     report.add_argument("--plan", required=True)
     report.add_argument("--out", required=True)
-    report.add_argument("--anonymous-id", required=True, help="the same local tester id used to plan")
+    report.add_argument(
+        "--anonymous-id",
+        default=None,
+        help="the same tester id used to plan; omit to use the local identity",
+    )
+    report.add_argument(
+        "--identity",
+        default=None,
+        help="identity file used to plan (default: ~/.jhp-testkit/identity.json)",
+    )
     report.add_argument("--outcome", choices=["success", "error", "unknown"], required=True)
     report.add_argument("--error-code", type=int, default=None)
     report.add_argument("--http-status", type=int, default=None)
@@ -415,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         AdapterError,
         CatalogError,
+        IdentityError,
         LedgerError,
         PatchError,
         PiiError,
