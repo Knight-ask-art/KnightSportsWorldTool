@@ -372,7 +372,12 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def cmd_aggregate(args: argparse.Namespace) -> int:
-    summary = aggregate_reports(args.reports)
+    catalog = _load_catalog(args)
+    summary = aggregate_reports(
+        args.reports,
+        catalog=catalog,
+        exclude=args.out,
+    )
     if args.out:
         _write_json(args.out, summary)
         print(f"wrote {args.out}")
@@ -476,7 +481,9 @@ def build_parser() -> argparse.ArgumentParser:
     report.set_defaults(func=cmd_report)
 
     aggregate = sub.add_parser(
-        "aggregate", help="summarize redacted reports without tester hashes"
+        "aggregate",
+        parents=[common],
+        help="summarize redacted reports without tester hashes",
     )
     aggregate.add_argument(
         "--reports",

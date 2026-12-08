@@ -6,12 +6,12 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .experiment import ExperimentCatalog
 from .redact import PiiError, redact_report
-from .report import validate_against_schema
+from .report import validate_against_schema, validate_report
 
 AGGREGATE_SCHEMA = "jhp.testkit.aggregate/1"
 
@@ -20,19 +20,28 @@ class AggregateError(ValueError):
     """Raised when report input is missing or unreadable as a set."""
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+def _exclude_path(value: str | Path | None) -> Path | None:
+    if value is None:
+        return None
+    return Path(value).expanduser().resolve()
 
 
-def _files(inputs: Iterable[str | Path]) -> list[Path]:
+def _files(
+    inputs: Iterable[str | Path],
+    *,
+    exclude: str | Path | None = None,
+) -> list[Path]:
+    excluded = _exclude_path(exclude)
     files: list[Path] = []
     for value in inputs:
         path = Path(value).expanduser()
         if path.is_dir():
-            files.extend(
-                sorted(item for item in path.rglob("*.json") if item.is_file())
-            )
+            for item in sorted(path.rglob("*.json")):
+                if item.is_file() and item.resolve() != excluded:
+                    files.append(item)
         elif path.is_file():
+            if excluded is not None and path.resolve() == excluded:
+                raise AggregateError("output path is also an input report")
             files.append(path)
         else:
             raise AggregateError(f"report path not found: {path}")
@@ -70,16 +79,20 @@ def _summarize(reports: list[dict[str, Any]]) -> dict[str, Any]:
 
 def aggregate_reports(
     inputs: str | Path | Iterable[str | Path],
+    *,
+    catalog: ExperimentCatalog | None = None,
+    exclude: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return counts by experiment and arm.
 
-    Each input is validated against the report schema, redacted again, and
-    deduplicated by file content.  The summary contains no tester hashes,
-    rrid hashes, timestamps, or file paths.
+    Each input is validated against the report schema, redacted again, checked
+    against the experiment catalog, and deduplicated by file content.  The
+    summary contains no tester hashes, rrid hashes, timestamps, or file paths.
+    Only reports with ``share_aggregate=true`` enter the counts.
     """
     if isinstance(inputs, (str, Path)):
         inputs = [inputs]
-    files = _files(inputs)
+    files = _files(inputs, exclude=exclude)
 
     seen: set[str] = set()
     duplicates = 0
@@ -94,6 +107,7 @@ def aggregate_reports(
         except OSError:
             invalid.append({"index": index, "reason": "unreadable"})
             continue
+        # Dedupe before parsing; a repeated broken file counts as a duplicate.
         digest = hashlib.sha256(raw).hexdigest()
         if digest in seen:
             duplicates += 1
@@ -114,6 +128,9 @@ def aggregate_reports(
             safe = redact_report(report)
         except PiiError:
             invalid.append({"index": index, "reason": "pii"})
+            continue
+        if validate_report(safe, catalog):
+            invalid.append({"index": index, "reason": "semantic"})
             continue
         if safe.get("consent", {}).get("share_aggregate") is not True:
             withheld += 1
@@ -136,7 +153,6 @@ def aggregate_reports(
 
     return {
         "schema": AGGREGATE_SCHEMA,
-        "generated_at": _now(),
         "reports": {
             "total": len(files),
             "valid": len(reports),
