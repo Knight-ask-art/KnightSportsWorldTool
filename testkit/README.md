@@ -115,7 +115,8 @@ python -m jhp_testkit aggregate --reports reports/ --out summary.json
 `aggregate` 会逐个校验 report schema 和 catalog（`experiment_id`/`variant_id`/
 `experiment_hash` 必须匹配）、重新脱敏、按文件内容去重，然后输出按实验与臂的计数
 （outcome、error_code、http_status、message_class、policy、is_cheat、距离/步数桶）。
-只有 `consent.share_aggregate=true` 的报告进入汇总；false 计入 `withheld`，不参与计数。
+只有 `consent.share_aggregate=true` 的报告进入汇总；false 计入 `withheld`，不参与计数
+（`withheld` 只统计通过 schema/catalog 校验的未共享报告）。
 输出不含 tester 哈希、rrid 哈希、时间戳或文件路径；无效报告只记 `index` + 原因类别。
 `--reports` 可以给多个文件或目录，`--catalog` 可指定实验目录；`--out` 落在输入目录内时
 会自动排除上一次的摘要文件。

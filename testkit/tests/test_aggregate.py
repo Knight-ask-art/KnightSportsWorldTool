@@ -81,9 +81,6 @@ def test_aggregate_counts_by_experiment_and_arm(tmp_path):
     assert sel["by_assignment"] == {"control": 1, "test": 1}
     assert sel["outcomes"] == {"error": 1, "success": 1}
     assert sel["error_codes"] == {"24": 1}
-    assert sel["definition_hashes"] == [
-        CATALOG.get("exp-selruntime").definition_hash()
-    ]
 
     policy = summary["by_experiment"]["exp-policy"]
     assert policy["total"] == 2
@@ -114,6 +111,8 @@ def test_aggregate_skips_invalid_and_pii(tmp_path):
     text = json.dumps(summary)
     assert TESTER_A not in text
     assert "sha256:0000013800138000" not in text
+    assert "created_at" not in text
+    assert str(tmp_path) not in text
 
 
 def test_aggregate_deduplicates_identical_files(tmp_path):
@@ -252,3 +251,35 @@ def test_aggregate_cli_excludes_previous_output(tmp_path, capsys):
     assert second["reports"]["total"] == 1
     assert second["reports"]["valid"] == 1
     assert second["reports"]["invalid"] == 0
+
+
+def test_aggregate_cli_uses_custom_catalog(tmp_path):
+    report = tmp_path / "report.json"
+    write_report(report, sample_report())
+    catalog_path = tmp_path / "catalog.json"
+    packaged = Path(str(files("jhp_testkit.data").joinpath("experiments.json")))
+    payload = json.loads(packaged.read_text(encoding="utf-8"))
+    payload["experiments"][0]["test"] = {"body.selRunTime": "custom"}
+    catalog_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    out = tmp_path / "summary.json"
+    assert main([
+        "aggregate",
+        "--catalog", str(catalog_path),
+        "--reports", str(report),
+        "--out", str(out),
+    ]) == 0
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    assert summary["reports"]["valid"] == 0
+    assert summary["invalid_reports"] == [{"index": 0, "reason": "semantic"}]
+
+
+def test_aggregate_cli_rejects_output_as_input(tmp_path, capsys):
+    report = tmp_path / "report.json"
+    write_report(report, sample_report())
+    assert main([
+        "aggregate",
+        "--reports", str(report),
+        "--out", str(report),
+    ]) == 2
+    assert "output path" in capsys.readouterr().err

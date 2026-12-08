@@ -11,7 +11,7 @@ from typing import Any
 
 from .experiment import ExperimentCatalog
 from .redact import PiiError, redact_report
-from .report import validate_against_schema, validate_report
+from .report import _packaged_catalog, validate_against_schema, validate_report
 
 AGGREGATE_SCHEMA = "jhp.testkit.aggregate/1"
 
@@ -36,8 +36,12 @@ def _files(
     for value in inputs:
         path = Path(value).expanduser()
         if path.is_dir():
-            for item in sorted(path.rglob("*.json")):
-                if item.is_file() and item.resolve() != excluded:
+            for item in sorted(path.rglob("*")):
+                if (
+                    item.is_file()
+                    and item.suffix.lower() == ".json"
+                    and item.resolve() != excluded
+                ):
                     files.append(item)
         elif path.is_file():
             if excluded is not None and path.resolve() == excluded:
@@ -93,6 +97,8 @@ def aggregate_reports(
     if isinstance(inputs, (str, Path)):
         inputs = [inputs]
     files = _files(inputs, exclude=exclude)
+    if catalog is None:
+        catalog = _packaged_catalog()
 
     seen: set[str] = set()
     duplicates = 0
@@ -142,12 +148,7 @@ def aggregate_reports(
     for report in reports:
         groups.setdefault(report["experiment_id"], []).append(report)
     by_experiment = {
-        experiment_id: {
-            **_summarize(group),
-            "definition_hashes": sorted(
-                {report["experiment_hash"] for report in group}
-            ),
-        }
+        experiment_id: _summarize(group)
         for experiment_id, group in sorted(groups.items())
     }
 
