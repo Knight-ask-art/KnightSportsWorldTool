@@ -45,6 +45,12 @@ def test_salted_assignment_is_stable():
     assert first == assignment_for("tester-1", "exp-selruntime", salt=salt)
 
 
+def test_salted_vectors_are_pinned():
+    salt = "00" * 32
+    assert anonymous_hash("tester-1", salt=salt) == "sha256:e94246a8a0f52ff8"
+    assert assignment_for("tester-1", "exp-selruntime", salt=salt) == "test"
+
+
 def test_invalid_salt_is_rejected():
     with pytest.raises(ValueError, match="salt"):
         anonymous_hash("tester-1", salt="not-hex")

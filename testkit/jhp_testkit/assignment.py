@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
+
+SALT_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _salt_key(salt: str | None) -> bytes | None:
     if salt is None:
         return None
-    try:
-        key = bytes.fromhex(salt)
-    except ValueError as exc:
-        raise ValueError("salt must be a hex string") from exc
-    if not key:
-        raise ValueError("salt must be non-empty")
-    return key
+    if not SALT_RE.fullmatch(salt):
+        raise ValueError("salt must be 64 lowercase hex characters")
+    return bytes.fromhex(salt)
 
 
 def _digest(anonymous_id: str, experiment_id: str, salt: str | None = None) -> bytes:
@@ -50,7 +49,8 @@ def anonymous_hash(anonymous_id: str, *, salt: str | None = None) -> str:
 
     With a salt, this is HMAC-SHA256 keyed by the local identity salt, so the
     same tester id produces different hashes on different installs and cannot
-    be matched against a precomputed table.
+    be matched against a precomputed table.  The ``sha256:`` prefix denotes the
+    SHA-256 family, not the exact construction.
     """
     if not anonymous_id:
         raise ValueError("anonymous_id must be non-empty")

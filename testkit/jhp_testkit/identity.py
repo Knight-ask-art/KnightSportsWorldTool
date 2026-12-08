@@ -2,7 +2,8 @@
 
 The identity file holds a random tester id and a per-install salt.  It is
 created on first use, reused for every experiment, and never leaves the
-machine.  Plans and reports only contain the salted hash.
+machine.  Plans and reports only contain the salted hash.  On POSIX the file
+is created with mode 0600; on Windows it inherits the user profile ACLs.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import os
 import re
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,7 +33,11 @@ def identity_path(value: str | Path | None = None) -> Path:
     if value is not None:
         return Path(value).expanduser()
     override = os.environ.get("JHP_TESTKIT_HOME")
-    base = Path(override).expanduser() if override else Path.home() / ".jhp-testkit"
+    base = (
+        Path(override).expanduser().resolve()
+        if override
+        else Path.home() / ".jhp-testkit"
+    )
     return base / "identity.json"
 
 
@@ -56,21 +61,33 @@ def validate_anonymous_id(value: str) -> None:
 @dataclass(frozen=True)
 class Identity:
     path: Path
-    anonymous_id: str
-    salt: str
+    anonymous_id: str = field(repr=False)
+    salt: str = field(repr=False)
     created_at: str
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Identity:
         identity_file = identity_path(path).resolve()
         try:
-            raw = json.loads(identity_file.read_text(encoding="utf-8"))
+            text = identity_file.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
-            raise IdentityError(f"identity file not found: {identity_file}") from exc
+            raise IdentityError(
+                f"identity file not found: {identity_file}; run plan to create it, "
+                "or pass the --anonymous-id you used"
+            ) from exc
         except OSError as exc:
             raise IdentityError(f"cannot read identity {identity_file}: {exc}") from exc
+        if not text.strip():
+            raise IdentityError(
+                f"identity file is empty: {identity_file}; delete it to regenerate"
+            )
+        try:
+            raw = json.loads(text)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise IdentityError(f"cannot parse identity {identity_file}: {exc}") from exc
+            raise IdentityError(
+                f"cannot parse identity {identity_file}: {exc}; "
+                "delete the file to regenerate"
+            ) from exc
         if not isinstance(raw, dict) or raw.get("schema") != IDENTITY_SCHEMA:
             raise IdentityError(f"identity schema must be {IDENTITY_SCHEMA!r}")
         anonymous_id = raw.get("anonymous_id")
@@ -83,10 +100,27 @@ class Identity:
         except ValueError as exc:
             raise IdentityError(str(exc)) from exc
         if not isinstance(salt, str) or not SALT_RE.fullmatch(salt):
-            raise IdentityError("identity salt must be 64 hex characters")
+            raise IdentityError("identity salt must be 64 lowercase hex characters")
         if not isinstance(created_at, str) or not created_at:
             raise IdentityError("identity created_at is missing")
+        try:
+            parsed = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise IdentityError("identity created_at must be ISO-8601") from exc
+        if parsed.tzinfo is None:
+            raise IdentityError("identity created_at must include a timezone")
         return cls(identity_file, anonymous_id, salt, created_at)
+
+    @classmethod
+    def _check_requested_id(
+        cls, identity: Identity, anonymous_id: str | None
+    ) -> Identity:
+        if anonymous_id is not None and identity.anonymous_id != anonymous_id:
+            raise IdentityError(
+                f"identity {identity.path} belongs to a different tester id; "
+                "use the stored id or choose another --identity file"
+            )
+        return identity
 
     @classmethod
     def load_or_create(
@@ -97,23 +131,37 @@ class Identity:
     ) -> Identity:
         identity_file = identity_path(path)
         if identity_file.exists():
-            identity = cls.load(identity_file)
-            if anonymous_id is not None and identity.anonymous_id != anonymous_id:
-                raise IdentityError(
-                    f"identity {identity_file} belongs to a different tester id"
-                )
-            return identity
+            return cls._check_requested_id(cls.load(identity_file), anonymous_id)
         return cls._create(identity_file, anonymous_id=anonymous_id)
 
     @classmethod
+    def resolve(
+        cls,
+        path: str | Path | None = None,
+        *,
+        anonymous_id: str | None = None,
+        create: bool = False,
+    ) -> Identity:
+        """Load an identity, optionally creating it, and check the requested id."""
+        if create:
+            return cls.load_or_create(path, anonymous_id=anonymous_id)
+        return cls._check_requested_id(cls.load(path), anonymous_id)
+
+    @classmethod
     def _create(cls, path: Path, *, anonymous_id: str | None = None) -> Identity:
+        requested_id = anonymous_id
         if anonymous_id is None:
             anonymous_id = "anon-" + secrets.token_hex(16)
         else:
             validate_anonymous_id(anonymous_id)
         parent = path.parent
         existed = parent.exists()
-        parent.mkdir(parents=True, exist_ok=True)
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise IdentityError(
+                f"cannot create identity directory {parent}: {exc}"
+            ) from exc
         if not existed:
             try:
                 os.chmod(parent, 0o700)
@@ -141,10 +189,12 @@ class Identity:
             # Another process may be writing the file right now; retry briefly.
             for _ in range(20):
                 try:
-                    return cls.load(path)
+                    existing = cls.load(path)
                 except IdentityError:
                     time.sleep(0.05)
-            return cls.load(path)
+                    continue
+                return cls._check_requested_id(existing, requested_id)
+            return cls._check_requested_id(cls.load(path), requested_id)
         except OSError as exc:
             raise IdentityError(f"cannot create identity {path}: {exc}") from exc
         try:

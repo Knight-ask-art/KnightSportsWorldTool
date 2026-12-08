@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,6 +44,68 @@ def test_explicit_id_must_match_existing_identity(tmp_path):
     Identity.load_or_create(path, anonymous_id="tester-1")
     with pytest.raises(IdentityError, match="different tester id"):
         Identity.load_or_create(path, anonymous_id="tester-2")
+
+
+def test_create_race_checks_explicit_id(tmp_path):
+    path = tmp_path / "identity.json"
+    winner = Identity.load_or_create(path)
+    with pytest.raises(IdentityError, match="different tester id"):
+        Identity._create(path, anonymous_id="tester-9")
+    assert Identity.load(path) == winner
+
+
+def test_empty_identity_has_remediation(tmp_path):
+    path = tmp_path / "identity.json"
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(IdentityError, match="delete it to regenerate"):
+        Identity.load(path)
+
+
+def test_bad_created_at_is_rejected(tmp_path):
+    payload = valid_payload(tmp_path)
+    payload["created_at"] = "not-a-date"
+    path = tmp_path / "identity.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(IdentityError, match="ISO-8601"):
+        Identity.load(path)
+
+
+def test_create_permission_error_is_wrapped(tmp_path, monkeypatch):
+    def fail_open(*_args, **_kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("jhp_testkit.identity.os.open", fail_open)
+    with pytest.raises(IdentityError, match="cannot create identity"):
+        Identity.load_or_create(tmp_path / "identity.json")
+
+
+def test_concurrent_processes_share_identity(tmp_path):
+    path = tmp_path / "identity.json"
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys\n"
+        "from jhp_testkit.identity import Identity\n"
+        "identity = Identity.load_or_create(sys.argv[1])\n"
+        "print(identity.anonymous_id, identity.salt)\n"
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root)
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        for _ in range(8)
+    ]
+    outputs = []
+    for proc in procs:
+        out, err = proc.communicate(timeout=30)
+        assert proc.returncode == 0, err
+        outputs.append(out.strip())
+    assert len(set(outputs)) == 1
 
 
 def test_concurrent_creation_returns_same_identity(tmp_path):

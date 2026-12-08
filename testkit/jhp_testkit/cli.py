@@ -74,22 +74,25 @@ def _load_plan(path: str | Path) -> dict[str, Any]:
     return raw
 
 
-def _resolve_anonymous_id(args: argparse.Namespace) -> tuple[str, str | None]:
+def _resolve_anonymous_id(
+    args: argparse.Namespace, *, create: bool
+) -> tuple[str, str | None]:
     """Return ``(anonymous_id, salt)``.
 
     Omitting ``--anonymous-id`` uses the persistent local identity (random id
     plus per-install salt).  Passing ``--anonymous-id`` keeps the legacy
-    unsalted hash unless ``--identity`` is also given.
+    unsalted hash unless ``--identity`` is also given.  Only ``plan`` may
+    create the identity file; ``report`` must use an existing one.
     """
     if args.anonymous_id is not None:
         validate_anonymous_id(args.anonymous_id)
         if args.identity is None:
             return args.anonymous_id, None
-        identity = Identity.load_or_create(
-            args.identity, anonymous_id=args.anonymous_id
-        )
-        return identity.anonymous_id, identity.salt
-    identity = Identity.load_or_create(args.identity)
+    identity = Identity.resolve(
+        args.identity,
+        anonymous_id=args.anonymous_id,
+        create=create,
+    )
     return identity.anonymous_id, identity.salt
 
 
@@ -181,14 +184,23 @@ def _without_none(value: dict[str, Any]) -> dict[str, Any]:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     catalog = _load_catalog(args)
-    identity_file = identity_path(getattr(args, "identity", None))
-    state = "present" if identity_file.exists() else "not created"
+    identity_file = identity_path(args.identity).resolve()
     print(f"jhp-testkit {__version__} (channel {CHANNEL})")
     print(f"python {sys.version.split()[0]}")
     print(f"catalog {_resolve_catalog(args.catalog)}")
     print(f"experiments {len(catalog.experiments)}")
     print(f"submission_enabled {str(catalog.submission_enabled).lower()}")
-    print(f"identity {identity_file} ({state})")
+    if not identity_file.exists():
+        print(f"identity {identity_file} (not created)")
+    else:
+        try:
+            identity = Identity.load(identity_file)
+        except IdentityError as exc:
+            print(f"identity {identity_file} (invalid: {exc})")
+        else:
+            identity_hash = anonymous_hash(identity.anonymous_id, salt=identity.salt)
+            print(f"identity {identity_file} (present)")
+            print(f"identity_hash {identity_hash}")
     print("adapter null (dry-run only)")
     return 0
 
@@ -202,13 +214,15 @@ def cmd_experiments(args: argparse.Namespace) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
+    if args.anonymous_id is not None:
+        validate_anonymous_id(args.anonymous_id)
     catalog = _load_catalog(args)
     experiment = catalog.get(args.experiment)
     _check_min_sdk(experiment)
     if experiment.status == "retired":
         raise CatalogError(f"experiment {experiment.id} is retired")
 
-    anonymous_id, salt = _resolve_anonymous_id(args)
+    anonymous_id, salt = _resolve_anonymous_id(args, create=True)
     deterministic = assignment_for(anonymous_id, experiment.id, salt=salt)
     manual = args.assignment
     arm = manual or deterministic
@@ -292,12 +306,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     if not args.i_own_account or not args.no_pii:
         raise ValueError("report requires --i-own-account and --no-pii")
 
-    anonymous_id, salt = _resolve_anonymous_id(args)
+    anonymous_id, salt = _resolve_anonymous_id(args, create=False)
     expected_hash = anonymous_hash(anonymous_id, salt=salt)
     if plan.get("anonymous_id_hash") != expected_hash:
         raise ValueError(
             "anonymous_id does not match the plan; use the same --anonymous-id "
-            "or --identity that created the plan"
+            "and --identity that created it (legacy plans use --anonymous-id only)"
         )
     expected_deterministic = assignment_for(
         anonymous_id, plan["experiment_id"], salt=salt

@@ -60,9 +60,10 @@ python -m jhp_testkit run --plan plan.json
 
 `run` 只调用 `NullAdapter.dry_run()`，打印计划，不发请求。
 
-首次 `plan` 会在 `~/.jhp-testkit/identity.json` 生成随机 tester id 和 salt（0600），
-后续 `plan`/`report` 自动复用。可用 `--identity` 指定文件，或 `JHP_TESTKIT_HOME`
-改 identity 默认目录。显式 `--anonymous-id` 不带 `--identity` 时只用于复现旧 plan（无盐兼容模式）。
+首次 `plan` 会在 `~/.jhp-testkit/identity.json` 生成随机 tester id 和 salt
+（POSIX 0600；Windows 继承用户目录 ACL），后续 `plan`/`report` 自动复用。
+可用 `--identity` 指定文件，或 `JHP_TESTKIT_HOME` 改 identity 默认目录。
+显式 `--anonymous-id` 不带 `--identity` 时只用于复现旧 plan（无盐兼容模式）。
 
 提交命令存在，但默认会拒绝（默认 catalog 是 `draft` + `submission_enabled=false`）：
 
@@ -96,9 +97,10 @@ python -m jhp_testkit report `
 `report` 只接受 `active` 实验；默认 catalog 的两个实验都是 `draft`。要演练
 `report`，先用自己的 `--catalog` 把目标实验改成 `active`。
 
-`plan` 和 `report` 默认使用同一个本地 identity；`report` 会重新计算加盐哈希和分组，
-不一致就拒绝，不信任 plan 里的字符串。只有旧 plan 才需要显式 `--anonymous-id`
-（无盐兼容模式），或同时用 `--identity` 指定当时的 salt。
+`plan` 和 `report` 默认使用同一个本地 identity；`report` 会重新计算哈希和分组，
+不一致就拒绝，不信任 plan 里的字符串。`report` 只读取 identity，不会创建；缺失时
+先跑一次 `plan`。旧的无盐 plan 需要显式 `--anonymous-id` 且不要带 `--identity`；
+用 `--anonymous-id + --identity` 创建的加盐 plan，则用同一个 `--identity` 复现。
 
 ---
 
@@ -150,12 +152,13 @@ int.from_bytes(digest[:8], "big") % 2
 不同实验会重新分配。`--anonymous-id` 必须是随机 tester id；手机号、邮箱、纯数字会被拒绝。
 
 默认 identity 的 id 形如 `anon-<32 hex>`，salt 是 32 字节随机值；`anonymous_hash()`
-用同一 salt 做 HMAC-SHA256，报告里只保留 16 位十六进制前缀。显式 `--anonymous-id`
+用同一 salt 做 HMAC-SHA256，报告里只保留 16 位十六进制前缀。`sha256:` 前缀表示
+SHA-256 家族（无盐 SHA-256 或 HMAC-SHA256），不是具体的构造标识。显式 `--anonymous-id`
 且不带 `--identity` 时保持旧的无盐哈希，方便复现旧 plan；要加盐就同时给 `--identity`
 （identity 文件会保存这个 id 和随机 salt），或省略 `--anonymous-id` 使用自动 identity。
 
-`identity.json` 只在本机使用，权限 0600。不要分享、提交或同步它；删除后下次会生成新
-id，旧 plan 和 ledger 记录将无法匹配。
+`identity.json` 只在本机使用，POSIX 权限 0600；Windows 继承用户目录 ACL。不要分享、
+提交或同步它；删除后下次会生成新 id，旧 plan 和 ledger 记录将无法匹配。
 
 CLI `--assignment` 可以手动覆盖：plan 会记 `assignment: "manual"`，并保留
 `deterministic_assignment` 和 `manual_assignment`；`submit` 和 `report` 都会拒绝
@@ -225,7 +228,7 @@ class MyAdapter:
 - 默认 dry-run；没有网络代码。
 - `submission_enabled=false`；`submit` 默认拒绝。
 - 本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`--ledger` 可改路径；`.lock` 串行化并发提交。
-- 本地 identity 保存随机/显式 id + salt（0600），不进入 plan/report；删除后旧 plan 无法匹配。
+- 本地 identity 保存随机/显式 id + salt（POSIX 0600；Windows 继承用户目录 ACL），不进入 plan/report；删除后旧 plan 无法匹配。
 - 一次只改一个变量；控制组/实验组由实验定义。
 - 报告写盘前脱敏；PII 直接报错。
 - 不收集任何可直接识别个人身份的数据。
