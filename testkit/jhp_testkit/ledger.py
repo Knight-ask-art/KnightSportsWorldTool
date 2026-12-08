@@ -7,9 +7,14 @@ submissions and makes the catalog limits real for the normal CLI path.
 
 from __future__ import annotations
 
+import errno
 import json
+import math
 import os
 import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,11 +23,95 @@ from typing import Any
 from .experiment import Experiment
 
 LEDGER_SCHEMA = "jhp.testkit.ledger/1"
-DEFAULT_LEDGER = Path.home() / ".jhp-testkit" / "ledger.json"
+DEFAULT_LEDGER = (Path.home() / ".jhp-testkit" / "ledger.json").resolve()
+
+
+def _lock_timeout() -> float:
+    try:
+        value = float(os.environ.get("JHP_LEDGER_LOCK_TIMEOUT", "120"))
+    except ValueError:
+        return 120.0
+    if not math.isfinite(value):
+        return 120.0
+    return max(value, 0.0)
+
+
+LOCK_TIMEOUT_S = _lock_timeout()
 
 
 class LedgerError(RuntimeError):
     """Raised when the ledger is corrupt or a limit is exceeded."""
+
+
+def _prepare_parent_path(path: Path) -> None:
+    parent = path.parent
+    existed = parent.exists()
+    parent.mkdir(parents=True, exist_ok=True)
+    if not existed or parent == DEFAULT_LEDGER.parent:
+        try:
+            os.chmod(parent, 0o700)
+        except OSError:
+            pass
+
+
+def _is_contention(exc: OSError) -> bool:
+    if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR}:
+        return True
+    return getattr(exc, "winerror", None) in {33, 36, 167}
+
+
+def _handle_lock_error(exc: OSError, deadline: float) -> None:
+    if not _is_contention(exc):
+        raise LedgerError(f"cannot lock the ledger: {exc}") from exc
+    if time.monotonic() >= deadline:
+        raise LedgerError(
+            "another submit is holding the ledger lock; try again later"
+        ) from exc
+    time.sleep(0.1)
+
+
+def _lock_posix(handle: Any) -> None:
+    import fcntl
+
+    deadline = time.monotonic() + LOCK_TIMEOUT_S
+    while True:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError as exc:
+            _handle_lock_error(exc, deadline)
+
+
+def _lock_windows(handle: Any) -> None:
+    import msvcrt
+
+    deadline = time.monotonic() + LOCK_TIMEOUT_S
+    while True:
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            _handle_lock_error(exc, deadline)
+
+
+def _lock_handle(handle: Any) -> None:
+    if os.name == "nt":
+        _lock_windows(handle)
+    else:
+        _lock_posix(handle)
+
+
+def _unlock_handle(handle: Any) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _parse_time(value: Any) -> datetime:
@@ -44,7 +133,7 @@ class Ledger:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Ledger:
-        ledger_path = Path(path).expanduser() if path else DEFAULT_LEDGER
+        ledger_path = (Path(path).expanduser() if path else DEFAULT_LEDGER).resolve()
         if not ledger_path.exists():
             return cls(ledger_path, [])
         try:
@@ -66,6 +155,31 @@ class Ledger:
                     raise LedgerError(f"ledger entry missing {key}")
             _parse_time(entry["at"])
         return cls(ledger_path, entries)
+
+    @classmethod
+    @contextmanager
+    def locked(cls, path: str | Path | None = None) -> Iterator[Ledger]:
+        # Canonicalize so symlinked spellings share one lock file.
+        ledger_path = (Path(path).expanduser() if path else DEFAULT_LEDGER).resolve()
+        _prepare_parent_path(ledger_path)
+        lock_path = ledger_path.with_name(ledger_path.name + ".lock")
+        try:
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+            handle = os.fdopen(fd, "r+b")
+        except OSError as exc:
+            raise LedgerError(f"cannot open ledger lock {lock_path}: {exc}") from exc
+        try:
+            _lock_handle(handle)
+        except BaseException:
+            handle.close()
+            raise
+        try:
+            yield cls.load(ledger_path)
+        finally:
+            try:
+                _unlock_handle(handle)
+            finally:
+                handle.close()
 
     def _relevant(self, experiment: Experiment, tester_hash: str) -> list[dict[str, Any]]:
         return [
@@ -112,19 +226,12 @@ class Ledger:
                 f"daily_cap reached for {experiment.id} ({experiment.daily_cap})"
             )
 
-    def _prepare_parent(self) -> None:
-        parent = self.path.parent
-        existed = parent.exists()
-        parent.mkdir(parents=True, exist_ok=True)
-        if not existed or parent == DEFAULT_LEDGER.parent:
-            try:
-                os.chmod(parent, 0o700)
-            except OSError:
-                pass
-
     def ensure_writable(self) -> None:
-        self._prepare_parent()
+        _prepare_parent_path(self.path)
         try:
+            if self.path.exists():
+                self._save()
+                return
             fd, temp_name = tempfile.mkstemp(
                 dir=self.path.parent,
                 prefix=self.path.name,
@@ -163,7 +270,7 @@ class Ledger:
         self._save()
 
     def _save(self) -> None:
-        self._prepare_parent()
+        _prepare_parent_path(self.path)
         payload = json.dumps(
             {"schema": LEDGER_SCHEMA, "entries": self.entries},
             ensure_ascii=False,

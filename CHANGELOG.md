@@ -12,7 +12,7 @@
 - `testkit/` 自包含实验核心：experiments、plan、assignment、patch、redact、report、null adapter、CLI、schema、测试。
 - `testkit` hardening：单臂 `result` 报告、catalog/plan 交叉校验、`experiment_hash`、数值/桶字段上限、对象 patch/跨臂重叠拒绝、raw `--anonymous-id` 绑定。
 - `testkit` CI：Python 3.11/3.12/3.13、ruff、pytest、wheel 干净安装与 `report` schema 冒烟。
-- `testkit` limits：本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`requires_official_control` 仍是 adapter/operator 确认的元数据；`min_sdk` 做版本比较。
+- `testkit` limits：本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`.lock` 串行化并发提交，已有 ledger 预检重写；`min_sdk` 做版本比较；`requires_official_control` 仍是 adapter/operator 确认的元数据。
 
 ### Notes
 

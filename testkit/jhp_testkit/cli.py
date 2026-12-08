@@ -257,22 +257,22 @@ def cmd_submit(args: argparse.Namespace) -> int:
     if not args.confirm:
         raise AdapterError("submit requires --confirm")
 
-    ledger = Ledger.load(args.ledger)
-    ledger.check(experiment, plan["anonymous_id_hash"])
-    ledger.ensure_writable()
+    with Ledger.locked(args.ledger) as ledger:
+        ledger.check(experiment, plan["anonymous_id_hash"])
+        ledger.ensure_writable()
 
-    adapter = load_adapter(args.adapter)
-    result = adapter.submit(_normalize_plan(plan), confirm=True)
-    if not isinstance(result, dict) or result.get("submitted") is not True:
-        raise AdapterError("adapter did not confirm a submission")
-    outcome = result.get("outcome", "submitted")
-    try:
-        ledger.record(experiment, plan["anonymous_id_hash"], arm, outcome=str(outcome))
-    except OSError as exc:
-        raise LedgerError(
-            "submission succeeded but the ledger could not be written; "
-            "do not retry blindly"
-        ) from exc
+        adapter = load_adapter(args.adapter)
+        result = adapter.submit(_normalize_plan(plan), confirm=True)
+        if not isinstance(result, dict) or result.get("submitted") is not True:
+            raise AdapterError("adapter did not confirm a submission")
+        outcome = result.get("outcome", "submitted")
+        try:
+            ledger.record(experiment, plan["anonymous_id_hash"], arm, outcome=str(outcome))
+        except OSError as exc:
+            raise LedgerError(
+                "submission succeeded but the ledger could not be written; "
+                "do not retry blindly"
+            ) from exc
     _print_json(result)
     return 0
 

@@ -71,7 +71,9 @@ python -m jhp_testkit submit --plan plan.json --confirm
 `submit` 会先检查本地 ledger（默认 `~/.jhp-testkit/ledger.json`，可用 `--ledger`
 改路径）：`max_submits`、`cooldown_s`、`daily_cap` 都在 CLI 里执行，不再只靠 adapter。
 ledger 只记录 adapter 成功返回的提交。`requires_official_control` 是元数据，由
-adapter/operator 自己确认官方控制组。
+adapter/operator 自己确认官方控制组。并发 `submit` 通过 `ledger.json.lock` 串行；
+锁等待默认 120 秒，可用 `JHP_LEDGER_LOCK_TIMEOUT` 调整。已有 ledger 会在提交前做一次
+无操作重写，提前暴露只读/占用问题。
 
 生成单臂脱敏报告（需要 active catalog；默认 catalog 是 draft）：
 
@@ -210,7 +212,7 @@ class MyAdapter:
 
 - 默认 dry-run；没有网络代码。
 - `submission_enabled=false`；`submit` 默认拒绝。
-- 本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`--ledger` 可改路径。
+- 本地 ledger 执行 `max_submits`/`cooldown_s`/`daily_cap`；`--ledger` 可改路径；`.lock` 串行化并发提交。
 - 一次只改一个变量；控制组/实验组由实验定义。
 - 报告写盘前脱敏；PII 直接报错。
 - 不收集任何可直接识别个人身份的数据。
