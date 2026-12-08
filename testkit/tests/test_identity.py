@@ -255,5 +255,5 @@ def test_load_with_retry_reports_stuck_writer(tmp_path, monkeypatch):
 
     monkeypatch.setattr("jhp_testkit.identity.Identity.load", fake_load)
     monkeypatch.setattr("jhp_testkit.identity.time.sleep", lambda _seconds: None)
-    with pytest.raises(IdentityError, match="still being completed"):
+    with pytest.raises(IdentityError, match="still writing"):
         Identity._load_with_retry(tmp_path / "identity.json")

@@ -51,11 +51,11 @@ def identity_path(value: str | Path | None = None) -> Path:
 
 def validate_anonymous_id(value: str) -> None:
     """Reject ids that look like phone numbers, emails, or all digits."""
+    if not value or len(value) < 4:
+        raise ValueError("anonymous id must be at least 4 characters")
     if ANONYMOUS_ID_RE.fullmatch(value):
         # Machine-generated ids are hex only; an 11-digit run is not a phone.
         return
-    if not value or len(value) < 4:
-        raise ValueError("anonymous id must be at least 4 characters")
     normalized = re.sub(r"[\s\-()+.]", "", value)
     if normalized.startswith("86") and len(normalized) == 13:
         normalized = normalized[2:]
@@ -144,10 +144,11 @@ class Identity:
         try:
             return cls.load(path)
         except _IdentityNotReady as exc:
-            raise IdentityError(
-                f"identity file is still being completed by another process: {path}; "
-                "retry, or delete it if this persists"
-            ) from exc
+            message = str(exc)
+            suffix = "retry if another process is still writing"
+            if "delete it to regenerate" not in message:
+                suffix += ", or delete the file to regenerate"
+            raise IdentityError(f"{message}; {suffix}") from exc
 
     @classmethod
     def load_or_create(

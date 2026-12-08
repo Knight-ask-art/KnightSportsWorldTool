@@ -63,7 +63,7 @@ def test_redact_rejects_malformed_hash():
         redact_report(report)
 
 
-def test_sha256_prefix_does_not_bypass_pii_guard():
+def test_malformed_sha256_prefix_is_rejected():
     for value in (
         "sha256:13800138000",
         "sha256:alice@example.com",
