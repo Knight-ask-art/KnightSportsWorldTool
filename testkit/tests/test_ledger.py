@@ -112,6 +112,25 @@ def test_lock_released_after_body_exception(tmp_path):
         pass
 
 
+def test_lock_failure_skips_body_and_unlock(tmp_path, monkeypatch):
+    unlocked = []
+    body = []
+
+    def fail_lock(_handle):
+        raise LedgerError("another submit is holding the ledger lock")
+
+    monkeypatch.setattr("jhp_testkit.ledger._lock_handle", fail_lock)
+    monkeypatch.setattr(
+        "jhp_testkit.ledger._unlock_handle",
+        lambda handle: unlocked.append(handle),
+    )
+    with pytest.raises(LedgerError, match="holding the ledger lock"):
+        with Ledger.locked(tmp_path / "ledger.json"):
+            body.append("ran")
+    assert body == []
+    assert unlocked == []
+
+
 def test_lock_contention_times_out(tmp_path):
     path = tmp_path / "ledger.json"
     root = Path(__file__).resolve().parents[1]
@@ -166,7 +185,12 @@ def test_lock_waits_for_release(tmp_path):
         )
         time.sleep(0.4)
         assert proc.poll() is None
-    out, err = proc.communicate(timeout=30)
+    try:
+        out, err = proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
     assert proc.returncode == 0, err
     assert "acquired" in out
 
@@ -185,6 +209,4 @@ def test_ensure_writable_tests_existing_replace(tmp_path, monkeypatch):
     monkeypatch.setattr("jhp_testkit.ledger.os.replace", fail_replace)
     with pytest.raises(LedgerError, match="not writable"):
         ledger.ensure_writable()
-
-
 
