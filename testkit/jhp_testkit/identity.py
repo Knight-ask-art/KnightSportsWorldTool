@@ -28,6 +28,10 @@ class IdentityError(RuntimeError):
     """Raised when the local identity file is missing or invalid."""
 
 
+class _IdentityNotReady(IdentityError):
+    """Internal: the identity file may still be written by another process."""
+
+
 def identity_path(value: str | Path | None = None) -> Path:
     """Return the identity file path, honoring ``JHP_TESTKIT_HOME``."""
     if value is not None:
@@ -72,16 +76,20 @@ class Identity:
             text = identity_file.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
             raise IdentityError(f"identity file not found: {identity_file}") from exc
-        except (OSError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError as exc:
+            raise _IdentityNotReady(
+                f"cannot read identity {identity_file}: {exc}"
+            ) from exc
+        except OSError as exc:
             raise IdentityError(f"cannot read identity {identity_file}: {exc}") from exc
         if not text.strip():
-            raise IdentityError(
+            raise _IdentityNotReady(
                 f"identity file is empty: {identity_file}; delete it to regenerate"
             )
         try:
             raw = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise IdentityError(
+            raise _IdentityNotReady(
                 f"cannot parse identity {identity_file}: {exc}; "
                 "delete the file to regenerate"
             ) from exc
@@ -120,6 +128,15 @@ class Identity:
         return identity
 
     @classmethod
+    def _load_with_retry(cls, path: Path) -> Identity:
+        for _ in range(20):
+            try:
+                return cls.load(path)
+            except _IdentityNotReady:
+                time.sleep(0.05)
+        return cls.load(path)
+
+    @classmethod
     def load_or_create(
         cls,
         path: str | Path | None = None,
@@ -128,7 +145,9 @@ class Identity:
     ) -> Identity:
         identity_file = identity_path(path)
         if identity_file.exists():
-            return cls._check_requested_id(cls.load(identity_file), anonymous_id)
+            return cls._check_requested_id(
+                cls._load_with_retry(identity_file), anonymous_id
+            )
         return cls._create(identity_file, anonymous_id=anonymous_id)
 
     @classmethod
@@ -142,7 +161,9 @@ class Identity:
         """Load an identity, optionally creating it, and check the requested id."""
         if create:
             return cls.load_or_create(path, anonymous_id=anonymous_id)
-        return cls._check_requested_id(cls.load(path), anonymous_id)
+        return cls._check_requested_id(
+            cls._load_with_retry(identity_path(path)), anonymous_id
+        )
 
     @classmethod
     def _create(cls, path: Path, *, anonymous_id: str | None = None) -> Identity:
@@ -183,15 +204,9 @@ class Identity:
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
-            # Another process may be writing the file right now; retry briefly.
-            for _ in range(20):
-                try:
-                    existing = cls.load(path)
-                except IdentityError:
-                    time.sleep(0.05)
-                    continue
-                return cls._check_requested_id(existing, requested_id)
-            return cls._check_requested_id(cls.load(path), requested_id)
+            return cls._check_requested_id(
+                cls._load_with_retry(path), requested_id
+            )
         except OSError as exc:
             raise IdentityError(f"cannot create identity {path}: {exc}") from exc
         try:
