@@ -230,7 +230,7 @@ https://gh-proxy.com/https://github.com/Knight-ask-art/KnightSportsWorldTool/rel
 - 治理与实验流程：[`GOVERNANCE.md`](GOVERNANCE.md)
 - 联系与支持：[`CONTACT.md`](CONTACT.md) · [`SUPPORT.md`](SUPPORT.md)
 - 更新日志：[`CHANGELOG.md`](CHANGELOG.md)
-- 测试 SDK 核心：[`testkit/`](testkit/README.md)（自包含，默认 dry-run，不提交）
+- 测试 SDK 核心：[`testkit/`](testkit/README.md)（自包含，默认 dry-run，不提交；[下载 `0.3.0-test.1`](https://github.com/Knight-ask-art/KnightSportsWorldTool/releases/tag/testkit-v0.3.0-test.1)）
 
 联系渠道：
 

@@ -7,6 +7,8 @@
 
 - 包版本：`0.3.0.dev1`
 - 测试通道：`0.3.0-test.1`
+- 测试版下载：[`testkit-v0.3.0-test.1`](https://github.com/Knight-ask-art/KnightSportsWorldTool/releases/tag/testkit-v0.3.0-test.1)
+- 社区测试说明：[#25](https://github.com/Knight-ask-art/KnightSportsWorldTool/issues/25)
 - 许可证：Apache-2.0（见本目录 `LICENSE`）
 
 ---
