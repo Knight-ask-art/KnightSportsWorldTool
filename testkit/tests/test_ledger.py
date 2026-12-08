@@ -144,6 +144,33 @@ def test_lock_contention_times_out(tmp_path):
     assert elapsed >= 0.2
 
 
+def test_lock_waits_for_release(tmp_path):
+    path = tmp_path / "ledger.json"
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys\n"
+        "from jhp_testkit.ledger import Ledger\n"
+        "with Ledger.locked(sys.argv[1]):\n"
+        "    print('acquired')\n"
+    )
+    env = os.environ.copy()
+    env["JHP_LEDGER_LOCK_TIMEOUT"] = "10"
+    env["PYTHONPATH"] = str(root)
+    with Ledger.locked(path):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, str(path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        time.sleep(0.4)
+        assert proc.poll() is None
+    out, err = proc.communicate(timeout=30)
+    assert proc.returncode == 0, err
+    assert "acquired" in out
+
+
 def test_ensure_writable_tests_existing_replace(tmp_path, monkeypatch):
     path = tmp_path / "ledger.json"
     path.write_text(
