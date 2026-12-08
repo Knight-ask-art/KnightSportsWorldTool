@@ -72,7 +72,8 @@ python -m jhp_testkit submit --plan plan.json --confirm
 改路径）：`max_submits`、`cooldown_s`、`daily_cap` 都在 CLI 里执行，不再只靠 adapter。
 ledger 只记录 adapter 成功返回的提交。`requires_official_control` 是元数据，由
 adapter/operator 自己确认官方控制组。并发 `submit` 通过 `ledger.json.lock` 串行；
-已有 ledger 会在提交前做一次无操作重写，提前暴露只读/占用问题。
+锁等待默认 120 秒，可用 `JHP_LEDGER_LOCK_TIMEOUT` 调整。已有 ledger 会在提交前做一次
+无操作重写，提前暴露只读/占用问题。
 
 生成单臂脱敏报告（需要 active catalog；默认 catalog 是 draft）：
 

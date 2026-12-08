@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -97,6 +101,47 @@ def test_locked_loads_and_creates_lock_file(tmp_path):
     with Ledger.locked(path) as ledger:
         assert ledger.entries == []
     assert (tmp_path / "ledger.json.lock").exists()
+
+
+def test_lock_released_after_body_exception(tmp_path):
+    path = tmp_path / "ledger.json"
+    with pytest.raises(RuntimeError, match="boom"):
+        with Ledger.locked(path):
+            raise RuntimeError("boom")
+    with Ledger.locked(path):
+        pass
+
+
+def test_lock_contention_times_out(tmp_path):
+    path = tmp_path / "ledger.json"
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys\n"
+        "from jhp_testkit.ledger import Ledger, LedgerError\n"
+        "try:\n"
+        "    with Ledger.locked(sys.argv[1]):\n"
+        "        pass\n"
+        "except LedgerError as exc:\n"
+        "    print(exc)\n"
+        "    sys.exit(3)\n"
+        "print('acquired')\n"
+    )
+    env = os.environ.copy()
+    env["JHP_LEDGER_LOCK_TIMEOUT"] = "0.2"
+    env["PYTHONPATH"] = str(root)
+    with Ledger.locked(path):
+        started = time.monotonic()
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        elapsed = time.monotonic() - started
+    assert result.returncode == 3, result.stderr
+    assert "holding the ledger lock" in result.stdout
+    assert elapsed >= 0.2
 
 
 def test_ensure_writable_tests_existing_replace(tmp_path, monkeypatch):

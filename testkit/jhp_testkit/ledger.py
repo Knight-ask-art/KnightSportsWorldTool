@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -21,10 +22,28 @@ from .experiment import Experiment
 
 LEDGER_SCHEMA = "jhp.testkit.ledger/1"
 DEFAULT_LEDGER = Path.home() / ".jhp-testkit" / "ledger.json"
+try:
+    LOCK_TIMEOUT_S = max(
+        float(os.environ.get("JHP_LEDGER_LOCK_TIMEOUT", "120")),
+        0.0,
+    )
+except ValueError:
+    LOCK_TIMEOUT_S = 120.0
 
 
 class LedgerError(RuntimeError):
     """Raised when the ledger is corrupt or a limit is exceeded."""
+
+
+def _prepare_parent_path(path: Path) -> None:
+    parent = path.parent
+    existed = parent.exists()
+    parent.mkdir(parents=True, exist_ok=True)
+    if not existed or parent == DEFAULT_LEDGER.parent:
+        try:
+            os.chmod(parent, 0o700)
+        except OSError:
+            pass
 
 
 def _lock_handle(handle: Any) -> None:
@@ -33,13 +52,29 @@ def _lock_handle(handle: Any) -> None:
     except ImportError:
         import fcntl
 
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        return
-    handle.seek(0)
-    handle.write(b"0")
-    handle.flush()
-    handle.seek(0)
-    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        deadline = time.monotonic() + LOCK_TIMEOUT_S
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise LedgerError(
+                        "another submit is holding the ledger lock; try again later"
+                    ) from exc
+                time.sleep(0.1)
+    deadline = time.monotonic() + LOCK_TIMEOUT_S
+    while True:
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise LedgerError(
+                    "another submit is holding the ledger lock; try again later"
+                ) from exc
+            time.sleep(0.1)
 
 
 def _unlock_handle(handle: Any) -> None:
@@ -100,15 +135,19 @@ class Ledger:
     @contextmanager
     def locked(cls, path: str | Path | None = None) -> Iterator[Ledger]:
         ledger_path = Path(path).expanduser() if path else DEFAULT_LEDGER
-        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        _prepare_parent_path(ledger_path)
         lock_path = ledger_path.with_name(ledger_path.name + ".lock")
-        mode = "r+b" if lock_path.exists() else "w+b"
         try:
-            handle = open(lock_path, mode)
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+            handle = os.fdopen(fd, "r+b")
         except OSError as exc:
             raise LedgerError(f"cannot open ledger lock {lock_path}: {exc}") from exc
         try:
             _lock_handle(handle)
+        except BaseException:
+            handle.close()
+            raise
+        try:
             yield cls.load(ledger_path)
         finally:
             try:
@@ -161,18 +200,8 @@ class Ledger:
                 f"daily_cap reached for {experiment.id} ({experiment.daily_cap})"
             )
 
-    def _prepare_parent(self) -> None:
-        parent = self.path.parent
-        existed = parent.exists()
-        parent.mkdir(parents=True, exist_ok=True)
-        if not existed or parent == DEFAULT_LEDGER.parent:
-            try:
-                os.chmod(parent, 0o700)
-            except OSError:
-                pass
-
     def ensure_writable(self) -> None:
-        self._prepare_parent()
+        _prepare_parent_path(self.path)
         try:
             if self.path.exists():
                 self._save()
@@ -215,7 +244,7 @@ class Ledger:
         self._save()
 
     def _save(self) -> None:
-        self._prepare_parent()
+        _prepare_parent_path(self.path)
         payload = json.dumps(
             {"schema": LEDGER_SCHEMA, "entries": self.entries},
             ensure_ascii=False,
