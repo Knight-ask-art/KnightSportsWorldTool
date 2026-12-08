@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from jhp_testkit.assignment import anonymous_hash, assignment_for
 from jhp_testkit.cli import main
 from jhp_testkit.identity import Identity
@@ -37,13 +39,13 @@ def write_catalog(tmp_path, active=False, enabled=False):
     return path
 
 
-def make_plan(tmp_path, catalog, *extra):
+def make_plan(tmp_path, catalog, *extra, anonymous_id="tester-1"):
     plan_path = tmp_path / "plan.json"
     assert main([
         "plan",
         "--catalog", str(catalog),
         "--experiment", "exp-selruntime",
-        "--anonymous-id", "tester-1",
+        "--anonymous-id", anonymous_id,
         "--out", str(plan_path),
         *extra,
     ]) == 0
@@ -75,12 +77,14 @@ class RecordingAdapter:
         self.calls = 0
         self.submitted = submitted
         self.outcome = outcome
+        self.confirm = None
 
     def dry_run(self, plan):
         return {"submitted": False}
 
     def submit(self, plan, *, confirm):
         self.calls += 1
+        self.confirm = confirm
         return {"submitted": self.submitted, "outcome": self.outcome}
 
 
@@ -658,6 +662,7 @@ def test_submit_reports_ledger_write_failure(tmp_path, capsys, monkeypatch):
     def fail_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
+    # Patches stdlib os.replace; only the ledger's atomic save calls it here.
     monkeypatch.setattr("jhp_testkit.ledger.os.replace", fail_replace)
     catalog = write_catalog(tmp_path, active=True, enabled=True)
     plan_path = make_plan(tmp_path, catalog)
@@ -684,18 +689,22 @@ def test_submit_lock_failure_skips_adapter(tmp_path, capsys, monkeypatch):
     assert main(submit_args(catalog, plan_path, ledger)) == 2
     assert "holding the ledger lock" in capsys.readouterr().err
     assert adapter.calls == 0
+    assert not ledger.exists()
 
 
-def test_submit_ledger_records_outcome_and_arm(tmp_path, monkeypatch):
+@pytest.mark.parametrize("anonymous_id", ["tester-1", "tester-4"])
+def test_submit_ledger_records_outcome_and_arm(tmp_path, monkeypatch, anonymous_id):
     adapter = RecordingAdapter(outcome="error")
     monkeypatch.setattr("jhp_testkit.cli.load_adapter", lambda name: adapter)
     catalog = write_catalog(tmp_path, active=True, enabled=True)
-    plan_path = make_plan(tmp_path, catalog)
+    plan_path = make_plan(tmp_path, catalog, anonymous_id=anonymous_id)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     ledger = tmp_path / "ledger.json"
 
     assert main(submit_args(catalog, plan_path, ledger)) == 0
     entries = json.loads(ledger.read_text(encoding="utf-8"))["entries"]
+    assert len(entries) == 1
     assert entries[0]["outcome"] == "error"
     assert entries[0]["arm"] == plan["assignment"]
+    assert adapter.confirm is True
 
