@@ -106,6 +106,23 @@ python -m jhp_testkit report `
 
 ---
 
+## 聚合报告
+
+```powershell
+python -m jhp_testkit aggregate --reports reports/ --out summary.json
+```
+
+`aggregate` 会逐个校验 report schema 和 catalog（`experiment_id`/`variant_id`/
+`experiment_hash` 必须匹配）、重新脱敏、按文件内容去重，然后输出按实验与臂的计数
+（outcome、error_code、http_status、message_class、policy、is_cheat、距离/步数桶）。
+只有 `consent.share_aggregate=true` 的报告进入汇总；false 计入 `withheld`，不参与计数
+（`withheld` 只统计通过 schema/catalog 校验的未共享报告）。
+输出不含 tester 哈希、rrid 哈希、时间戳或文件路径；无效报告只记 `index` + 原因类别。
+`--reports` 可以给多个文件或目录，`--catalog` 可指定实验目录；`--out` 落在输入目录内时
+会自动排除上一次的摘要文件。
+
+---
+
 ## 实验目录
 
 `jhp_testkit/data/experiments.json` 是默认实验来源；`--catalog` 可以显式覆盖：
@@ -235,6 +252,7 @@ class MyAdapter:
 - 本地 identity 保存随机/显式 id + salt（POSIX 0600；Windows 继承用户目录 ACL），不进入 plan/report；删除后旧 plan 无法匹配。
 - 一次只改一个变量；控制组/实验组由实验定义。
 - 报告写盘前脱敏；PII 直接报错。
+- `aggregate` 只输出计数，不含 tester/rrid 哈希、时间戳或文件路径。
 - 不收集任何可直接识别个人身份的数据。
 - 测试版可能失败、可能被标记；不保证成绩有效。
 
@@ -258,6 +276,7 @@ ruff check .
 | `jhp_testkit/patch.py` | 点路径 patch |
 | `jhp_testkit/redact.py` | 允许列表、哈希、PII 拦截 |
 | `jhp_testkit/report.py` | 报告校验与写盘 |
+| `jhp_testkit/aggregate.py` | 报告聚合、去重、无哈希摘要 |
 | `jhp_testkit/ledger.py` | 本地提交限额 ledger |
 | `jhp_testkit/adapter.py` | 客户端边界；默认 `NullAdapter` |
 | `jhp_testkit/cli.py` | doctor / experiments / plan / run / submit / report |

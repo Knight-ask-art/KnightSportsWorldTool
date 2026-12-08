@@ -11,6 +11,7 @@ Safety defaults:
 - reports are allow-listed and checked for PII before writing
 """
 
+from .aggregate import AGGREGATE_SCHEMA, AggregateError, aggregate_reports
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CATALOG_SCHEMA, CatalogError, Experiment, ExperimentCatalog
 from .identity import (
@@ -28,8 +29,10 @@ __version__ = "0.3.0.dev1"
 CHANNEL = "0.3.0-test.1"
 
 __all__ = [
+    "AGGREGATE_SCHEMA",
     "CATALOG_SCHEMA",
     "CHANNEL",
+    "AggregateError",
     "CatalogError",
     "Experiment",
     "ExperimentCatalog",
@@ -40,6 +43,7 @@ __all__ = [
     "PiiError",
     "ReportError",
     "__version__",
+    "aggregate_reports",
     "anonymous_hash",
     "apply_patch",
     "assignment_for",
