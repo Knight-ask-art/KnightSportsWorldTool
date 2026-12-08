@@ -247,6 +247,40 @@ def test_explicit_id_with_identity_is_salted(tmp_path):
     ]) == 0
 
 
+def test_phone_like_generated_identity_round_trip(tmp_path):
+    catalog = write_catalog(tmp_path, active=True)
+    identity = tmp_path / "identity.json"
+    identity.write_text(
+        json.dumps(
+            {
+                "schema": "jhp.testkit.identity/1",
+                "anonymous_id": "anon-7df6764c0da1c16551338518b92fe749",
+                "salt": "00" * 32,
+                "created_at": "2026-12-08T00:00:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan_path = tmp_path / "plan.json"
+    assert main([
+        "plan",
+        "--catalog", str(catalog),
+        "--experiment", "exp-selruntime",
+        "--identity", str(identity),
+        "--out", str(plan_path),
+    ]) == 0
+    assert main([
+        "report",
+        "--catalog", str(catalog),
+        "--plan", str(plan_path),
+        "--identity", str(identity),
+        "--out", str(tmp_path / "report.json"),
+        "--outcome", "success",
+        "--i-own-account",
+        "--no-pii",
+    ]) == 0
+
+
 def test_explicit_id_without_identity_stays_legacy(tmp_path):
     catalog = write_catalog(tmp_path)
     plan_path = make_plan(tmp_path, catalog)

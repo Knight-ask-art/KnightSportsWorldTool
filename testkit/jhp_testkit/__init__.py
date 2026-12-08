@@ -13,7 +13,13 @@ Safety defaults:
 
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CATALOG_SCHEMA, CatalogError, Experiment, ExperimentCatalog
-from .identity import Identity, IdentityError, identity_path, validate_anonymous_id
+from .identity import (
+    Identity,
+    IdentityError,
+    IdentityNotFound,
+    identity_path,
+    validate_anonymous_id,
+)
 from .patch import PatchError, apply_patch
 from .redact import PiiError, redact_report
 from .report import ReportError, validate_report
@@ -29,6 +35,7 @@ __all__ = [
     "ExperimentCatalog",
     "Identity",
     "IdentityError",
+    "IdentityNotFound",
     "PatchError",
     "PiiError",
     "ReportError",

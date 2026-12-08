@@ -28,6 +28,10 @@ class IdentityError(RuntimeError):
     """Raised when the local identity file is missing or invalid."""
 
 
+class IdentityNotFound(IdentityError):
+    """Raised when the identity file does not exist."""
+
+
 class _IdentityNotReady(IdentityError):
     """Internal: the identity file may still be written by another process."""
 
@@ -47,6 +51,9 @@ def identity_path(value: str | Path | None = None) -> Path:
 
 def validate_anonymous_id(value: str) -> None:
     """Reject ids that look like phone numbers, emails, or all digits."""
+    if ANONYMOUS_ID_RE.fullmatch(value):
+        # Machine-generated ids are hex only; an 11-digit run is not a phone.
+        return
     if not value or len(value) < 4:
         raise ValueError("anonymous id must be at least 4 characters")
     normalized = re.sub(r"[\s\-()+.]", "", value)
@@ -75,7 +82,7 @@ class Identity:
         try:
             text = identity_file.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
-            raise IdentityError(f"identity file not found: {identity_file}") from exc
+            raise IdentityNotFound(f"identity file not found: {identity_file}") from exc
         except UnicodeDecodeError as exc:
             raise _IdentityNotReady(
                 f"cannot read identity {identity_file}: {exc}"
@@ -134,7 +141,13 @@ class Identity:
                 return cls.load(path)
             except _IdentityNotReady:
                 time.sleep(0.05)
-        return cls.load(path)
+        try:
+            return cls.load(path)
+        except _IdentityNotReady as exc:
+            raise IdentityError(
+                f"identity file is still being completed by another process: {path}; "
+                "retry, or delete it if this persists"
+            ) from exc
 
     @classmethod
     def load_or_create(

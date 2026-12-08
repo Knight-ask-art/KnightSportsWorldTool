@@ -151,9 +151,6 @@ def redact_report(report: dict[str, Any]) -> dict[str, Any]:
             key: consent[key] for key in ALLOWED_CONSENT if key in consent
         }
 
-    tester = out.get("tester")
-    if isinstance(tester, dict) and _phone_like_hash(tester.get("anonymous_id")):
-        raise PiiError("report contains a phone-like tester hash")
     result = out.get("result")
     if isinstance(result, dict) and _phone_like_hash(result.get("rrid_hash")):
         raise PiiError("report contains a phone-like rrid hash")

@@ -16,7 +16,13 @@ from . import CHANNEL, __version__
 from .adapter import AdapterError, load_adapter
 from .assignment import anonymous_hash, assignment_for
 from .experiment import CatalogError, Experiment, ExperimentCatalog
-from .identity import Identity, IdentityError, identity_path, validate_anonymous_id
+from .identity import (
+    Identity,
+    IdentityError,
+    IdentityNotFound,
+    identity_path,
+    validate_anonymous_id,
+)
 from .ledger import DEFAULT_LEDGER, Ledger, LedgerError
 from .patch import PatchError
 from .redact import PiiError, hash_value, message_class
@@ -309,8 +315,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     try:
         anonymous_id, salt = _resolve_anonymous_id(args, create=False)
-    except IdentityError as exc:
-        raise IdentityError(
+    except IdentityNotFound as exc:
+        raise IdentityNotFound(
             f"{exc}; report needs the identity file that created the plan"
         ) from exc
     expected_hash = anonymous_hash(anonymous_id, salt=salt)

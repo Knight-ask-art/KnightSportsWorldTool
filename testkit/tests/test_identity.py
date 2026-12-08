@@ -12,6 +12,8 @@ from jhp_testkit.identity import (
     SALT_RE,
     Identity,
     IdentityError,
+    IdentityNotFound,
+    _IdentityNotReady,
     identity_path,
     validate_anonymous_id,
 )
@@ -205,3 +207,53 @@ def test_phone_email_and_all_digit_ids_are_rejected(value):
 def test_random_ids_are_accepted():
     validate_anonymous_id("anon-0123456789abcdef0123456789abcdef")
     validate_anonymous_id("tester-1")
+
+
+def test_phone_like_generated_id_is_accepted(tmp_path):
+    value = "anon-7df6764c0da1c16551338518b92fe749"
+    validate_anonymous_id(value)
+    path = tmp_path / "identity.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "jhp.testkit.identity/1",
+                "anonymous_id": value,
+                "salt": "00" * 32,
+                "created_at": "2026-12-08T00:00:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert Identity.load(path).anonymous_id == value
+
+
+def test_missing_identity_is_not_found(tmp_path):
+    with pytest.raises(IdentityNotFound):
+        Identity.load(tmp_path / "missing.json")
+
+
+def test_load_with_retry_handles_partial_file(tmp_path, monkeypatch):
+    path = tmp_path / "identity.json"
+    winner = Identity.load_or_create(path)
+    calls = []
+
+    def fake_load(_path):
+        calls.append(_path)
+        if len(calls) < 3:
+            raise _IdentityNotReady("not ready")
+        return winner
+
+    monkeypatch.setattr("jhp_testkit.identity.Identity.load", fake_load)
+    monkeypatch.setattr("jhp_testkit.identity.time.sleep", lambda _seconds: None)
+    assert Identity._load_with_retry(path) == winner
+    assert len(calls) == 3
+
+
+def test_load_with_retry_reports_stuck_writer(tmp_path, monkeypatch):
+    def fake_load(_path):
+        raise _IdentityNotReady("not ready")
+
+    monkeypatch.setattr("jhp_testkit.identity.Identity.load", fake_load)
+    monkeypatch.setattr("jhp_testkit.identity.time.sleep", lambda _seconds: None)
+    with pytest.raises(IdentityError, match="still being completed"):
+        Identity._load_with_retry(tmp_path / "identity.json")

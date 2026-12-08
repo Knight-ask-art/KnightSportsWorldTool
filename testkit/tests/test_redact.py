@@ -68,8 +68,6 @@ def test_sha256_prefix_does_not_bypass_pii_guard():
         "sha256:13800138000",
         "sha256:alice@example.com",
         "sha256:" + "a" * 32,
-        "sha256:0000013800138000",
-        "sha256:a13800138000abcd",
     ):
         report = base_report()
         report["tester"]["anonymous_id"] = value
@@ -77,11 +75,23 @@ def test_sha256_prefix_does_not_bypass_pii_guard():
             redact_report(report)
 
 
-def test_all_digit_hash_without_phone_run_is_accepted():
+def test_phone_like_tester_hashes_are_accepted():
+    for value in (
+        "sha256:2637492800122235",
+        "sha256:0000013800138000",
+        "sha256:a13800138000abcd",
+    ):
+        report = base_report()
+        report["tester"]["anonymous_id"] = value
+        safe = redact_report(report)
+        assert safe["tester"]["anonymous_id"] == value
+
+
+def test_phone_like_rrid_hash_is_rejected():
     report = base_report()
-    report["tester"]["anonymous_id"] = "sha256:2637492800122235"
-    safe = redact_report(report)
-    assert safe["tester"]["anonymous_id"] == "sha256:2637492800122235"
+    report["result"]["rrid_hash"] = "sha256:a13800138000abcd"
+    with pytest.raises(PiiError, match="rrid"):
+        redact_report(report)
 
 
 

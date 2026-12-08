@@ -62,7 +62,7 @@ python -m jhp_testkit run --plan plan.json
 
 首次 `plan` 会在 `~/.jhp-testkit/identity.json` 生成随机 tester id 和 salt
 （POSIX 0600；Windows 继承用户目录 ACL），后续 `plan`/`report` 自动复用。
-可用 `--identity` 指定文件，或 `JHP_TESTKIT_HOME` 改 identity 默认目录。
+可用 `--identity` 指定文件，或 `JHP_TESTKIT_HOME` 改 identity 默认目录（必须是绝对路径）。
 显式 `--anonymous-id` 不带 `--identity` 时只用于复现旧 plan（无盐兼容模式）。
 
 提交命令存在，但默认会拒绝（默认 catalog 是 `draft` + `submission_enabled=false`）：
@@ -188,7 +188,9 @@ manual，避免把人工分组当随机结果提交/汇总。
 
 `redact.py` 会丢掉未知字段；`assert_no_pii()` 会拦截手机号、邮箱、长 hex 串和
 畸形哈希。`report` 会从 catalog 重新校验 `experiment_id`/`variant_id`/
-`assignment`，不信任 plan 里的自由字符串。
+`assignment`，不信任 plan 里的自由字符串。`tester.anonymous_id` 由本地 identity
+计算，不再对哈希做手机号样启发式（避免随机哈希误伤）；原始手机号/邮箱仍在输入和
+`assert_no_pii()` 层拒绝。
 
 ---
 
